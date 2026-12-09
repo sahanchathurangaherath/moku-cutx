@@ -32,6 +32,7 @@ class CuttingTable(TenantBranchScopedModel):
     efficiency_pct = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal("85.00"))
     max_dockets = models.PositiveIntegerField(default=0)
     is_active = models.BooleanField(default=True)
+    maintenance_blocked = models.BooleanField(default=False)
     sort_order = models.IntegerField(default=0)
 
     class Meta:
@@ -236,6 +237,9 @@ class CutDocketSegment(TenantBranchScopedModel):
     date = models.DateField()
     qty = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
     minutes = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
+    spread_minutes = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
+    inspect_minutes = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
+    cut_minutes = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
     start_minute = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
     day_sequence = models.PositiveIntegerField(default=0)
 
