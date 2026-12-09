@@ -40,6 +40,9 @@ from apps.cutting.models import (
     RollInspection,
     RollLedger,
     RollSubstitutionLog,
+    SewingIssue,
+    SewingIssueLine,
+    SupermarketStock,
     VarianceRecord,
 )
 from apps.order_book.models import OrderBookEntry
@@ -939,4 +942,64 @@ class BarcodeReprintLogSerializer(serializers.ModelSerializer):
     class Meta:
         model = BarcodeReprintLog
         fields = ["id", "component_bundle", "component_bundle_code", "reprinted_by", "reason", "reprinted_at"]
+        read_only_fields = fields
+
+
+class SupermarketStockSerializer(serializers.ModelSerializer):
+    component_bundle_code = serializers.CharField(source="component_bundle.component_bundle_code", read_only=True)
+    available_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SupermarketStock
+        fields = [
+            "id",
+            "cut_order",
+            "component_bundle",
+            "component_bundle_code",
+            "component_code",
+            "size_code",
+            "shade_group",
+            "bin_location",
+            "available_count",
+            "available_sequence_ids",
+            "reserved_sequence_ids",
+            "issued_sequence_ids",
+            "held_sequence_ids",
+            "status",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+    def get_available_count(self, obj: SupermarketStock) -> int:
+        return len(obj.available_sequence_ids or [])
+
+
+class SewingIssueLineSerializer(serializers.ModelSerializer):
+    component_bundle_code = serializers.CharField(source="component_bundle.component_bundle_code", read_only=True)
+
+    class Meta:
+        model = SewingIssueLine
+        fields = ["id", "supermarket_stock", "component_bundle", "component_bundle_code", "component_code", "issued_qty", "sequence_ids"]
+        read_only_fields = fields
+
+
+class SewingIssueSerializer(serializers.ModelSerializer):
+    lines = SewingIssueLineSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = SewingIssue
+        fields = [
+            "id",
+            "issue_no",
+            "cut_order",
+            "sewing_line_code",
+            "sewing_plan_date",
+            "size_code",
+            "shade_group",
+            "complete_sets_qty",
+            "issued_sequence_ids",
+            "status",
+            "lines",
+            "created_at",
+        ]
         read_only_fields = fields
