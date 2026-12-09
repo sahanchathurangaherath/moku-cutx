@@ -144,6 +144,8 @@ urlpatterns = [
         name="cms-analytics-scrap-anomalies",
     ),
     path("api/v1/cms/", include(cms_router.urls)),
+    # Cutting-Side Embellishment Execution (EMS)
+    path("api/v1/ems/", include("apps.embellishment.urls")),
     # HITL Multi-Agent AI Assistant
     path("api/v1/ai/ask/", AIAskView.as_view(), name="ai-ask"),
     path("api/v1/ai/deliberations/", AIDeliberationIngestView.as_view(), name="ai-deliberations"),
