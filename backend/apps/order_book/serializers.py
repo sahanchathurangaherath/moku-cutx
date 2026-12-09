@@ -22,7 +22,18 @@ class OrderBookEntrySerializer(serializers.ModelSerializer):
             "total_qty",
             "has_graphic",
             "ex_factory_date",
+            "sewing_input_date",
+            "revision_no",
+            "approval_status",
+            "requires_replan_approval",
             "unit_fob_usd",
             "created_at",
         ]
-        read_only_fields = ["id", "tenant_id", "branch_id", "created_at"]
+        read_only_fields = [
+            "id",
+            "tenant_id",
+            "branch_id",
+            "revision_no",
+            "requires_replan_approval",
+            "created_at",
+        ]
