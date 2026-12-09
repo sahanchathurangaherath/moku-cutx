@@ -28,9 +28,11 @@ from apps.cutting.views import (
     LayExecutionViewSet,
     LayQCInspectionViewSet,
     LaySheetViewSet,
+    MarkerComponentViewSet,
     MarkerPointViewSet,
     MarkerViewSet,
     MiniMarkerViewSet,
+    RSMSOptimizationPolicyViewSet,
     RecutMatchingRollsView,
     RecutRequestViewSet,
     ReoptimizationViewSet,
@@ -75,7 +77,9 @@ cms_router.register("roll-inspections", RollInspectionViewSet, basename="cms-rol
 cms_router.register("roll-ledger", RollLedgerViewSet, basename="cms-roll-ledger")
 cms_router.register("markers", MarkerViewSet, basename="cms-marker")
 cms_router.register("marker-points", MarkerPointViewSet, basename="cms-marker-point")
+cms_router.register("marker-components", MarkerComponentViewSet, basename="cms-marker-component")
 cms_router.register("mini-markers", MiniMarkerViewSet, basename="cms-mini-marker")
+cms_router.register("rsms-policies", RSMSOptimizationPolicyViewSet, basename="cms-rsms-policy")
 cms_router.register("cutting-tables", CuttingTableViewSet, basename="cms-cutting-table")
 cms_router.register("dockets", CutDocketViewSet, basename="cms-docket")
 cms_router.register("cut-orders", CutOrderViewSet, basename="cms-cut-order")
