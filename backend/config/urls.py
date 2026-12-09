@@ -14,6 +14,7 @@ from apps.ai_assistant.views import (
 )
 from apps.cutting.views import (
     CMSOrderBookViewSet,
+    ComponentBundleViewSet,
     CostComparisonViewSet,
     CutBatchComponentOutputViewSet,
     CutBatchViewSet,
@@ -27,6 +28,7 @@ from apps.cutting.views import (
     FabricPickupListViewSet,
     FabricReconciliationAnalyticsView,
     FabricRollViewSet,
+    GarmentBundleViewSet,
     LayExecutionViewSet,
     LayQCInspectionViewSet,
     LaySheetViewSet,
@@ -100,6 +102,8 @@ cms_router.register("cut-batches", CutBatchViewSet, basename="cms-cut-batch")
 cms_router.register("panel-qc", CutPanelQCViewSet, basename="cms-panel-qc")
 cms_router.register("recuts", RecutRequestViewSet, basename="cms-recut")
 cms_router.register("bundles", CutBundleViewSet, basename="cms-bundle")
+cms_router.register("garment-bundles", GarmentBundleViewSet, basename="cms-garment-bundle")
+cms_router.register("component-bundles", ComponentBundleViewSet, basename="cms-component-bundle")
 
 urlpatterns = [
     path("health/live/", health_live, name="health-live"),
