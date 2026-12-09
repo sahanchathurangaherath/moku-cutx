@@ -20,16 +20,20 @@ from apps.cutting.models import (
     CostComparison,
     Cut,
     CutBatch,
+    CutBatchComponentOutput,
     CutBundle,
     CutDocket,
     CutOrder,
     CutPanelQC,
     CuttingTable,
+    FabricPickupLine,
+    FabricPickupList,
     FabricRoll,
     LayExecution,
     LayQCInspection,
     LaySheet,
     LaySheetRollLine,
+    LaySpreadingRollUsage,
     Marker,
     MarkerComponent,
     MarkerPoint,
@@ -40,6 +44,7 @@ from apps.cutting.models import (
     ReoptimizationRun,
     RollInspection,
     RollLedger,
+    RollSubstitutionLog,
     VarianceRecord,
 )
 from apps.order_book.models import OrderBookEntry
@@ -50,6 +55,7 @@ from apps.cutting.serializers import (
     BundleReceiptConfirmSerializer,
     CostComparisonRequestSerializer,
     CostComparisonSerializer,
+    CutBatchComponentOutputSerializer,
     CutBatchSerializer,
     CutBundleSerializer,
     CutDocketSerializer,
@@ -57,11 +63,13 @@ from apps.cutting.serializers import (
     CutPanelQCSerializer,
     CutSerializer,
     CuttingTableSerializer,
+    FabricPickupListSerializer,
     FabricRollSerializer,
     GenerateSequenceRequestSerializer,
     LayExecutionSerializer,
     LayQCInspectionSerializer,
     LaySheetSerializer,
+    LaySpreadingRollUsageSerializer,
     MarkerComponentSerializer,
     MarkerPointSerializer,
     MarkerSerializer,
@@ -75,6 +83,7 @@ from apps.cutting.serializers import (
     RollLedgerSerializer,
     RollReturnRequestSerializer,
     RollScrapRequestSerializer,
+    RollSubstitutionLogSerializer,
     RSMSRecommendRequestSerializer,
     VarianceRecordSerializer,
 )
@@ -86,6 +95,12 @@ from apps.cutting.services.audit_analytics import (
     find_recut_matching_rolls,
 )
 from apps.cutting.services.costing import MixedCurrencyError, compute_cost_comparison
+from apps.cutting.services.pickup_service import (
+    PickupError,
+    generate_pickup_list,
+    issue_pickup_line_by_scan,
+    substitute_pickup_roll,
+)
 from apps.cutting.services.reconciliation import (
     ExcessReturnError,
     reconcile_cut_order,
@@ -948,6 +963,14 @@ class LaySheetViewSet(ScopedReadOnlyViewSet):
     def start_spreading(self, request: Request, pk: str | None = None) -> Response:
         def _spread() -> Response:
             sheet: LaySheet = self.get_object()
+            if sheet.material_status == LaySheet.MaterialStatus.MATERIAL_PENDING:
+                return Response(
+                    {
+                        "code": "MATERIAL_PENDING",
+                        "detail": "Fabric pick-up list is not fully issued; lay cannot start spreading (BR-05).",
+                    },
+                    status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
             if sheet.status != LaySheet.Status.ISSUED:
                 return Response(
                     {"code": "INVALID_STATE_TRANSITION", "detail": "LaySheet must be ISSUED before spreading."},
@@ -974,10 +997,18 @@ class LaySheetViewSet(ScopedReadOnlyViewSet):
 
     @action(detail=True, methods=["post"], url_path="start-cutting")
     def start_cutting(self, request: Request, pk: str | None = None) -> Response:
-        """Blueprint Hard Gate: No cutting without Lay QC clearance or authorized exception."""
+        """Blueprint Hard Gate: No cutting without verified material and Lay QC clearance."""
 
         def _cut() -> Response:
             sheet: LaySheet = self.get_object()
+            if sheet.material_status == LaySheet.MaterialStatus.MATERIAL_PENDING:
+                return Response(
+                    {
+                        "code": "MATERIAL_PENDING",
+                        "detail": "Fabric pick-up list is not fully issued; lay cannot start cutting (BR-05).",
+                    },
+                    status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
             if not sheet.lay_qc_cleared:
                 return Response(
                     {
@@ -1017,6 +1048,84 @@ class CostComparisonViewSet(ScopedReadOnlyViewSet):
     module_code = "cms"
     required_permission = "cms.cut_order.view"
     queryset = CostComparison.objects.select_related("cut_order")
+
+
+class FabricPickupListViewSet(ScopedReadOnlyViewSet):
+    serializer_class = FabricPickupListSerializer
+    module_code = "cms"
+    action_permissions = {
+        "list": "cms.roll.view",
+        "retrieve": "cms.roll.view",
+        "generate": "cms.roll.reserve",
+        "issue_scan": "cms.roll.reserve",
+        "substitute_roll": "cms.roll.reserve",
+    }
+    queryset = FabricPickupList.objects.select_related("cut_order", "lay_sheet").prefetch_related("lines__roll")
+
+    @action(detail=False, methods=["post"], url_path="generate")
+    def generate(self, request: Request) -> Response:
+        def _gen() -> Response:
+            sheet = LaySheet.objects.get(id=request.data["lay_sheet"], tenant_id=request.user.tenant_id)
+            try:
+                pickup = generate_pickup_list(
+                    sheet,
+                    destination_table=str(request.data.get("destination_table") or ""),
+                    required_time=request.data.get("required_time"),
+                    user_id=request.user.user_id,
+                )
+            except PickupError as exc:
+                return Response(
+                    {"code": "PICKUP_ERROR", "detail": str(exc)},
+                    status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
+            return Response(FabricPickupListSerializer(pickup).data, status=status.HTTP_201_CREATED)
+
+        return self._run_scoped(request, _gen)
+
+    @action(detail=True, methods=["post"], url_path="issue-scan")
+    def issue_scan(self, request: Request, pk: str | None = None) -> Response:
+        def _scan() -> Response:
+            pickup: FabricPickupList = self.get_object()
+            try:
+                issue_pickup_line_by_scan(
+                    pickup,
+                    roll_barcode=str(request.data.get("roll_barcode") or ""),
+                    actual_issued_m=request.data.get("actual_issued_m"),
+                    issue_method=str(request.data.get("issue_method") or FabricPickupLine.IssueMethod.WHOLE_ROLL),
+                    receiver_id=request.data.get("received_by"),
+                    user_id=request.user.user_id,
+                )
+            except PickupError as exc:
+                return Response(
+                    {"code": "PICKUP_ERROR", "detail": str(exc)},
+                    status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
+            pickup.refresh_from_db()
+            return Response(FabricPickupListSerializer(pickup).data)
+
+        return self._run_scoped(request, _scan)
+
+    @action(detail=True, methods=["post"], url_path="substitute-roll")
+    def substitute_roll(self, request: Request, pk: str | None = None) -> Response:
+        def _sub() -> Response:
+            pickup: FabricPickupList = self.get_object()
+            line = pickup.lines.get(id=request.data["pickup_line"])
+            try:
+                log = substitute_pickup_roll(
+                    line,
+                    new_roll_id=request.data["new_roll"],
+                    reason=str(request.data.get("reason") or ""),
+                    approved_by=request.user.user_id,
+                    user_id=request.user.user_id,
+                )
+            except PickupError as exc:
+                return Response(
+                    {"code": "SUBSTITUTION_REJECTED", "detail": str(exc)},
+                    status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
+            return Response(RollSubstitutionLogSerializer(log).data, status=status.HTTP_201_CREATED)
+
+        return self._run_scoped(request, _sub)
 
 
 class LayQCInspectionViewSet(ScopedModelViewSet):
@@ -1097,6 +1206,30 @@ class VarianceRecordViewSet(ScopedReadOnlyViewSet):
     module_code = "cms"
     required_permission = "cms.cut_order.view"
     queryset = VarianceRecord.objects.select_related("roll", "lay_sheet")
+
+
+class LaySpreadingRollUsageViewSet(ScopedModelViewSet):
+    serializer_class = LaySpreadingRollUsageSerializer
+    module_code = "cms"
+    action_permissions = {
+        "list": "cms.cut_order.view",
+        "retrieve": "cms.cut_order.view",
+        "create": "cms.cut_order.create",
+    }
+    queryset = LaySpreadingRollUsage.objects.select_related("lay_execution", "roll")
+
+
+class CutBatchComponentOutputViewSet(ScopedModelViewSet):
+    serializer_class = CutBatchComponentOutputSerializer
+    module_code = "cms"
+    action_permissions = {
+        "list": "cms.cut_order.view",
+        "retrieve": "cms.cut_order.view",
+        "create": "cms.cut_order.create",
+        "update": "cms.cut_order.create",
+        "partial_update": "cms.cut_order.create",
+    }
+    queryset = CutBatchComponentOutput.objects.select_related("cut_batch")
 
 
 class ReoptimizationViewSet(ScopedReadOnlyViewSet):
