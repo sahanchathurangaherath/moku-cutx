@@ -8,16 +8,20 @@ from apps.cutting.models import (
     CostComparison,
     Cut,
     CutBatch,
+    CutBatchComponentOutput,
     CutBundle,
     CutDocket,
     CutOrder,
     CutPanelQC,
     CuttingTable,
+    FabricPickupLine,
+    FabricPickupList,
     FabricRoll,
     LayExecution,
     LayQCInspection,
     LaySheet,
     LaySheetRollLine,
+    LaySpreadingRollUsage,
     Marker,
     MarkerComponent,
     MarkerPoint,
@@ -28,6 +32,7 @@ from apps.cutting.models import (
     ReoptimizationRun,
     RollInspection,
     RollLedger,
+    RollSubstitutionLog,
     VarianceRecord,
 )
 from apps.order_book.models import OrderBookEntry
@@ -378,6 +383,67 @@ class LaySheetSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class RollSubstitutionLogSerializer(serializers.ModelSerializer):
+    old_roll_code = serializers.CharField(source="old_roll.roll_code", read_only=True)
+    new_roll_code = serializers.CharField(source="new_roll.roll_code", read_only=True)
+
+    class Meta:
+        model = RollSubstitutionLog
+        fields = [
+            "id",
+            "pickup_line",
+            "old_roll",
+            "old_roll_code",
+            "new_roll",
+            "new_roll_code",
+            "reason",
+            "approved_by",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+
+class FabricPickupLineSerializer(serializers.ModelSerializer):
+    roll_code = serializers.CharField(source="roll.roll_code", read_only=True)
+    barcode = serializers.CharField(source="roll.barcode", read_only=True)
+
+    class Meta:
+        model = FabricPickupLine
+        fields = [
+            "id",
+            "roll",
+            "roll_code",
+            "barcode",
+            "planned_length_m",
+            "actual_issued_m",
+            "issue_method",
+            "scanned_barcode",
+            "received_by",
+            "issued_at",
+            "status",
+        ]
+        read_only_fields = fields
+
+
+class FabricPickupListSerializer(serializers.ModelSerializer):
+    lines = FabricPickupLineSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = FabricPickupList
+        fields = [
+            "id",
+            "pickup_no",
+            "cut_order",
+            "lay_sheet",
+            "destination_table",
+            "required_time",
+            "status",
+            "lines",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+
 class CostComparisonSerializer(serializers.ModelSerializer):
     class Meta:
         model = CostComparison
@@ -426,6 +492,85 @@ class LayExecutionSerializer(serializers.ModelSerializer):
         model = LayExecution
         fields = ["id", "lay_sheet", "actual_ply_count", "leftover_balance_length_m", "remarks", "created_at"]
         read_only_fields = ["id", "created_at"]
+
+
+class LaySpreadingRollUsageSerializer(serializers.ModelSerializer):
+    roll_code = serializers.CharField(source="roll.roll_code", read_only=True)
+
+    class Meta:
+        model = LaySpreadingRollUsage
+        fields = [
+            "id",
+            "lay_execution",
+            "roll",
+            "roll_code",
+            "from_ply",
+            "to_ply",
+            "actual_length_m",
+            "splices_count",
+            "defect_loss_m",
+            "remnant_length_m",
+            "operator_id",
+            "created_at",
+        ]
+        read_only_fields = ["id", "created_at"]
+
+    def validate(self, attrs):
+        if attrs["to_ply"] < attrs["from_ply"]:
+            raise serializers.ValidationError({"to_ply": "to_ply must be greater than or equal to from_ply."})
+        roll = attrs["roll"]
+        max_len = roll.real_length_m if roll.real_length_m is not None else roll.tag_length_m
+        if max_len > Decimal("0") and attrs["actual_length_m"] > max_len:
+            raise serializers.ValidationError(
+                {
+                    "actual_length_m": (
+                        f"Actual roll consumption ({attrs['actual_length_m']}m) cannot exceed "
+                        f"roll issued/tag balance ({max_len}m) (BR-07)."
+                    )
+                }
+            )
+        return attrs
+
+
+class CutBatchComponentOutputSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CutBatchComponentOutput
+        fields = [
+            "id",
+            "cut_batch",
+            "component_code",
+            "size_code",
+            "expected_qty",
+            "accepted_qty",
+            "rejected_qty",
+            "missing_qty",
+            "created_at",
+        ]
+        read_only_fields = ["id", "created_at"]
+
+    def validate(self, attrs):
+        cut_batch = attrs["cut_batch"]
+        comp_code = attrs["component_code"]
+        size_code = attrs["size_code"]
+
+        marker = cut_batch.lay_sheet.cut.marker
+        ratio_val = int((marker.size_ratios or {}).get(size_code, 0))
+        if ratio_val > 0 and cut_batch.actual_plies > 0:
+            comp = marker.components.filter(component_code=comp_code).first()
+            per_garment = comp.pieces_per_garment if comp else 1
+            derived_expected = cut_batch.actual_plies * ratio_val * per_garment
+            if not attrs.get("expected_qty"):
+                attrs["expected_qty"] = derived_expected
+            elif attrs["expected_qty"] != derived_expected:
+                raise serializers.ValidationError(
+                    {
+                        "expected_qty": (
+                            f"Expected qty ({attrs['expected_qty']}) does not match "
+                            f"actual_plies x ratio x pieces_per_garment ({derived_expected}) (BR-09)."
+                        )
+                    }
+                )
+        return attrs
 
 
 class VarianceRecordSerializer(serializers.ModelSerializer):
