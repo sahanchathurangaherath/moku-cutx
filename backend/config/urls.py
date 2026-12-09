@@ -15,6 +15,7 @@ from apps.ai_assistant.views import (
 from apps.cutting.views import (
     CMSOrderBookViewSet,
     CostComparisonViewSet,
+    CutBatchComponentOutputViewSet,
     CutBatchViewSet,
     CutBundleViewSet,
     CutDocketViewSet,
@@ -23,11 +24,13 @@ from apps.cutting.views import (
     CutToBundleAuditView,
     CuttingTableViewSet,
     CutViewSet,
+    FabricPickupListViewSet,
     FabricReconciliationAnalyticsView,
     FabricRollViewSet,
     LayExecutionViewSet,
     LayQCInspectionViewSet,
     LaySheetViewSet,
+    LaySpreadingRollUsageViewSet,
     MarkerComponentViewSet,
     MarkerPointViewSet,
     MarkerViewSet,
@@ -85,9 +88,12 @@ cms_router.register("dockets", CutDocketViewSet, basename="cms-docket")
 cms_router.register("cut-orders", CutOrderViewSet, basename="cms-cut-order")
 cms_router.register("cuts", CutViewSet, basename="cms-cut")
 cms_router.register("lay-sheets", LaySheetViewSet, basename="cms-lay-sheet")
+cms_router.register("pickup-lists", FabricPickupListViewSet, basename="cms-pickup-list")
 cms_router.register("cost-comparisons", CostComparisonViewSet, basename="cms-cost-comparison")
 cms_router.register("lay-qc", LayQCInspectionViewSet, basename="cms-lay-qc")
 cms_router.register("lay-executions", LayExecutionViewSet, basename="cms-lay-execution")
+cms_router.register("spreading-roll-usages", LaySpreadingRollUsageViewSet, basename="cms-spreading-roll-usage")
+cms_router.register("cut-batch-outputs", CutBatchComponentOutputViewSet, basename="cms-cut-batch-output")
 cms_router.register("variances", VarianceRecordViewSet, basename="cms-variance")
 cms_router.register("reoptimize", ReoptimizationViewSet, basename="cms-reoptimize")
 cms_router.register("cut-batches", CutBatchViewSet, basename="cms-cut-batch")
