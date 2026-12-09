@@ -25,6 +25,11 @@ class Marker(TenantBranchScopedModel):
         ACTIVE = "active", "Active"
         SUPERSEDED = "superseded", "Superseded"
 
+    class FabricDirection(models.TextChoices):
+        NONE = "none", "No Direction"
+        ONE_WAY = "one_way", "One Way"
+        TWO_WAY = "two_way", "Two Way"
+
     marker_code = models.CharField(max_length=64, db_index=True)
     revision = models.PositiveIntegerField(default=1)
     style_code = models.CharField(max_length=64, db_index=True)
@@ -32,6 +37,10 @@ class Marker(TenantBranchScopedModel):
     fabric_component = models.CharField(max_length=64, default="body")
 
     marker_type = models.CharField(max_length=32, choices=MarkerKind.choices, default=MarkerKind.NORMAL)
+    fabric_direction = models.CharField(
+        max_length=16, choices=FabricDirection.choices, default=FabricDirection.NONE
+    )
+    is_recut_marker = models.BooleanField(default=False)
     shrinkage_group = models.CharField(max_length=100, blank=True, default="", db_index=True)
     status = models.CharField(max_length=20, choices=ApprovalStatus.choices, default=ApprovalStatus.DRAFT)
     superseded_by = models.ForeignKey(
@@ -130,3 +139,38 @@ class MiniMarker(TenantBranchScopedModel):
     class Meta:
         db_table = "mini_markers"
         ordering = ["min_width_mm", "min_length_m"]
+
+
+class MarkerComponent(TenantBranchScopedModel):
+    """Component BOM per Marker (FR-03), e.g., FR (Front Panel), BK, LS, RS, CL."""
+
+    marker = models.ForeignKey(Marker, on_delete=models.CASCADE, related_name="components")
+    component_code = models.CharField(max_length=32)
+    component_name = models.CharField(max_length=120)
+    pieces_per_garment = models.PositiveIntegerField(default=1)
+    requires_embellishment = models.BooleanField(default=False)
+
+    class Meta:
+        db_table = "marker_components"
+        unique_together = [("marker", "component_code")]
+        ordering = ["component_code"]
+
+    def __str__(self) -> str:
+        return f"{self.marker.marker_code}:{self.component_code} ({self.pieces_per_garment}/garment)"
+
+
+class RSMSOptimizationPolicy(TenantBranchScopedModel):
+    """Tenant/buyer-configurable ranking weights for dynamic RSMS roll optimization (FR-04)."""
+
+    name = models.CharField(max_length=100, default="Default Policy")
+    buyer_name = models.CharField(max_length=150, blank=True, default="", db_index=True)
+    shortage_weight = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("100.00"))
+    waste_weight = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("10.00"))
+    reusable_remnant_min_m = models.DecimalField(max_digits=10, decimal_places=4, default=Decimal("1.5000"))
+    roll_change_penalty = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("1.00"))
+    allow_splice = models.BooleanField(default=True)
+    is_default = models.BooleanField(default=False)
+
+    class Meta:
+        db_table = "rsms_optimization_policies"
+        ordering = ["-is_default", "name"]
