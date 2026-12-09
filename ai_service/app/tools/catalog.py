@@ -96,4 +96,16 @@ TOOL_CATALOG: dict[str, ToolSpec] = {
         required_module="cms",
         required_permission="cms.qc.view",
     ),
+    "cms_get_sewing_readiness": ToolSpec(
+        name="cms_get_sewing_readiness",
+        endpoint="/api/v1/cms/reports/sewing-readiness/",
+        required_module="cms",
+        required_permission="cms.cut_order.view",
+    ),
+    "cms_get_oc_cutting_tracker": ToolSpec(
+        name="cms_get_oc_cutting_tracker",
+        endpoint="/api/v1/cms/reports/oc-cutting-tracker/",
+        required_module="cms",
+        required_permission="cms.cut_order.view",
+    ),
 }

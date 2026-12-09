@@ -11,6 +11,7 @@ from app.agents.cutting_quality import run_cutting_quality_agent
 from app.agents.ems_reconciliation import run_ems_reconciliation_agent
 from app.agents.fabric_reconciliation import run_fabric_reconciliation_agent
 from app.agents.rsms_planning import run_rsms_planning_agent
+from app.agents.supermarket_readiness import run_supermarket_readiness_agent
 from app.config import Settings
 from app.llm.gateway import synthesize_executive_brief
 from app.schemas.agents import AgentSuggestion, EvidenceCitation, ProposedERPAction, SupervisorSynthesis
@@ -50,9 +51,17 @@ def route_intent(state: AegisGraphState) -> dict[str, Any]:
         routes.append("cutting_quality")
     if any(k in q for k in ("embellish", "ems", "gate pass", "cpi", "supplier", "rework", "print", "embroid")):
         routes.append("ems_reconciliation")
+    if any(k in q for k in ("supermarket", "sewing", "readiness", "set", "match", "line", "kpi")):
+        routes.append("supermarket_readiness")
 
     if not routes:
-        routes = ["fabric_reconciliation", "rsms_planning", "cutting_quality", "ems_reconciliation"]
+        routes = [
+            "fabric_reconciliation",
+            "rsms_planning",
+            "cutting_quality",
+            "ems_reconciliation",
+            "supermarket_readiness",
+        ]
 
     return {"target_so": target_so, "routes": routes, "suggestions": []}
 
@@ -73,6 +82,8 @@ async def run_specialists_node(state: AegisGraphState) -> dict[str, Any]:
             tasks.append(run_cutting_quality_agent(cms=cms))
         elif route == "ems_reconciliation":
             tasks.append(run_ems_reconciliation_agent(cms=cms))
+        elif route == "supermarket_readiness":
+            tasks.append(run_supermarket_readiness_agent(cms=cms))
 
     results: list[AgentSuggestion] = await asyncio.gather(*tasks) if tasks else []
     return {"suggestions": [r.model_dump() for r in results]}
