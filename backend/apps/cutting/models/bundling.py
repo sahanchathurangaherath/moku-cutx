@@ -91,3 +91,115 @@ class CMSOutboxEvent(OutboxEventBase):
     class Meta:
         db_table = "outbox_events"
         ordering = ["created_at"]
+
+
+class GarmentBundle(TenantBranchScopedModel):
+    """Parent garment bundle grouping a contiguous garment sequence range (FR-12)."""
+
+    garment_bundle_code = models.CharField(max_length=80, db_index=True)
+    cut_order = models.ForeignKey("cutting.CutOrder", on_delete=models.CASCADE, related_name="garment_bundles")
+    lay_sheet = models.ForeignKey("cutting.LaySheet", on_delete=models.CASCADE, related_name="garment_bundles")
+    cut_batch = models.ForeignKey("cutting.CutBatch", on_delete=models.CASCADE, related_name="garment_bundles")
+    color_name = models.CharField(max_length=100, blank=True, default="")
+    size_code = models.CharField(max_length=16, db_index=True)
+    shade_group = models.CharField(max_length=64, blank=True, default="")
+    sequence_start = models.PositiveIntegerField()
+    sequence_end = models.PositiveIntegerField()
+    garment_qty = models.PositiveIntegerField()
+
+    class Meta:
+        db_table = "garment_bundles"
+        unique_together = [("tenant_id", "garment_bundle_code")]
+        ordering = ["cut_order", "size_code", "sequence_start"]
+
+    def __str__(self) -> str:
+        return f"{self.garment_bundle_code} ({self.size_code}: {self.sequence_start}-{self.sequence_end})"
+
+
+class ComponentBundle(TenantBranchScopedModel):
+    """Immutable component-level barcode linked to a parent GarmentBundle (FR-12, FR-13, BR-11..13)."""
+
+    class Location(models.TextChoices):
+        CUTTING = "cutting", "Cutting Floor"
+        EMB_READY = "emb_ready", "Embellishment Ready Area"
+        IN_TRANSIT = "in_transit", "In Transit"
+        SUPPLIER_WIP = "supplier_wip", "Supplier WIP"
+        CPI_PENDING = "cpi_pending", "CPI Inspection Pending"
+        SUPERMARKET = "supermarket", "Cutting Supermarket"
+        SEWING_ISSUED = "sewing_issued", "Issued to Sewing"
+        HOLD = "hold", "Quality / Discrepancy Hold"
+        RETIRED = "retired", "Retired (Split / Merged / Replaced)"
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Active"
+        IN_TRANSIT = "in_transit", "In Transit"
+        HOLD = "hold", "On Hold"
+        COMPLETED = "completed", "Completed"
+        RETIRED = "retired", "Retired"
+
+    class LabelStatus(models.TextChoices):
+        ACTIVE = "active", "Active"
+        RETIRED = "retired", "Retired"
+
+    component_bundle_code = models.CharField(max_length=96, db_index=True)
+    garment_bundle = models.ForeignKey(GarmentBundle, on_delete=models.CASCADE, related_name="component_bundles")
+    component_code = models.CharField(max_length=32, db_index=True)
+    component_name = models.CharField(max_length=120)
+    quantity = models.PositiveIntegerField()
+    sequence_start = models.PositiveIntegerField()
+    sequence_end = models.PositiveIntegerField()
+    route_revision = models.PositiveIntegerField(default=1)
+    requires_embellishment = models.BooleanField(default=False)
+
+    current_location = models.CharField(max_length=24, choices=Location.choices, default=Location.CUTTING)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.ACTIVE)
+    label_status = models.CharField(max_length=16, choices=LabelStatus.choices, default=LabelStatus.ACTIVE)
+
+    split_from = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="split_children"
+    )
+    merged_into = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="merged_sources"
+    )
+
+    class Meta:
+        db_table = "component_bundles"
+        unique_together = [("tenant_id", "component_bundle_code")]
+        ordering = ["component_bundle_code"]
+
+    def __str__(self) -> str:
+        return f"{self.component_bundle_code} ({self.quantity} pcs @ {self.current_location})"
+
+
+class BundleMovementLedger(TenantBranchScopedModel):
+    """Append-only immutable scan movement ledger with idempotent transaction_id (BR-11)."""
+
+    transaction_id = models.CharField(max_length=128, unique=True, db_index=True)
+    component_bundle = models.ForeignKey(ComponentBundle, on_delete=models.PROTECT, related_name="movements")
+    from_location = models.CharField(max_length=24)
+    to_location = models.CharField(max_length=24)
+    qty = models.PositiveIntegerField()
+    source_doc_type = models.CharField(max_length=64, blank=True, default="")
+    source_doc_id = models.CharField(max_length=128, blank=True, default="")
+    actor_id = models.UUIDField(null=True, blank=True)
+    scanned_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "bundle_movement_ledger"
+        ordering = ["scanned_at"]
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("BundleMovementLedger is append-only and cannot be deleted (BR-11).")
+
+
+class BarcodeReprintLog(TenantBranchScopedModel):
+    """Audit log for barcode label reprints — reuses existing ID without adding stock (BR-13)."""
+
+    component_bundle = models.ForeignKey(ComponentBundle, on_delete=models.CASCADE, related_name="reprint_logs")
+    reprinted_by = models.UUIDField(null=True, blank=True)
+    reason = models.CharField(max_length=255)
+    reprinted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "barcode_reprint_logs"
+        ordering = ["-reprinted_at"]
