@@ -139,18 +139,31 @@ class CutPanelQC(TenantBranchScopedModel):
 
 
 class RecutRequest(TenantBranchScopedModel):
-    """Defect-linked recut tracker preserving original lay, roll, shade & shrinkage."""
+    """Defect-linked recut tracker preserving original lay, roll, shade & shrinkage (FR-20)."""
+
+    class SourceType(models.TextChoices):
+        CUTTING_BUNDLING = "cutting_bundling", "Cutting / Bundling"
+        EMBELLISHMENT_CPI = "embellishment_cpi", "Embellishment / CPI"
+        SUPERMARKET_SEWING = "supermarket_sewing", "Cutting Supermarket / Sewing"
 
     class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        SUBMITTED = "submitted", "Submitted"
         OPEN = "open", "Open"
         RAISED = "raised", "Raised"
         APPROVED = "approved", "Approved"
+        MATERIAL_PENDING = "material_pending", "Material Pending"
+        PLANNED = "planned", "Planned"
         MATERIAL_ASSIGNED = "material_assigned", "Material Assigned"
         IN_PROGRESS = "in_progress", "In Progress"
         CUT = "cut", "Cut"
+        QC_PENDING = "qc_pending", "QC Pending"
+        ROUTING_PENDING = "routing_pending", "Routing Pending"
         INSPECTED = "inspected", "Inspected"
         COMPLETED = "completed", "Completed"
         CLOSED = "closed", "Closed"
+        REJECTED = "rejected", "Rejected"
+        CANCELLED = "cancelled", "Cancelled"
 
     cut_order = models.ForeignKey("cutting.CutOrder", on_delete=models.CASCADE, related_name="recut_requests")
     lay_sheet = models.ForeignKey(
@@ -175,6 +188,13 @@ class RecutRequest(TenantBranchScopedModel):
     qty_completed = models.PositiveIntegerField(default=0)
     reason = models.CharField(max_length=255, blank=True, default="")
     approved_by = models.UUIDField(null=True, blank=True)
+    source_type = models.CharField(
+        max_length=24, choices=SourceType.choices, default=SourceType.CUTTING_BUNDLING
+    )
+    source_doc_id = models.CharField(max_length=128, blank=True, default="")
+    gate_pass_line_id = models.UUIDField(null=True, blank=True)
+    requested_by = models.UUIDField(null=True, blank=True)
+    qc_confirmed_by = models.UUIDField(null=True, blank=True)
     status = models.CharField(max_length=24, choices=Status.choices, default=Status.OPEN)
 
     class Meta:
