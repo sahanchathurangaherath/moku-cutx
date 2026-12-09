@@ -32,7 +32,10 @@ from apps.cutting.models import (
     MarkerRatio,
     MiniMarker,
     RSMSOptimizationPolicy,
+    RecutDocket,
+    RecutLine,
     RecutRequest,
+    ReplacementLink,
     ReoptimizationRun,
     RollInspection,
     RollLedger,
@@ -655,7 +658,80 @@ class CutPanelQCSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at"]
 
 
+class ReplacementLinkSerializer(serializers.ModelSerializer):
+    replacement_barcode = serializers.CharField(
+        source="replacement_component_bundle.component_bundle_code", read_only=True
+    )
+    replacement_location = serializers.CharField(
+        source="replacement_component_bundle.current_location", read_only=True
+    )
+
+    class Meta:
+        model = ReplacementLink
+        fields = [
+            "id",
+            "recut_line",
+            "original_component_bundle",
+            "replacement_component_bundle",
+            "replacement_barcode",
+            "replacement_location",
+            "replaced_sequence_ids",
+            "accepted_qty",
+            "reconciled_at",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+
+class RecutLineSerializer(serializers.ModelSerializer):
+    remaining_qty = serializers.IntegerField(read_only=True)
+    replacement_links = ReplacementLinkSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = RecutLine
+        fields = [
+            "id",
+            "original_component_bundle",
+            "component_code",
+            "size_code",
+            "affected_sequence_ids",
+            "confirmed_shortage_qty",
+            "approved_qty",
+            "accepted_replacement_qty",
+            "remaining_qty",
+            "replacement_links",
+        ]
+        read_only_fields = fields
+
+
+class RecutDocketSerializer(serializers.ModelSerializer):
+    allocated_roll_code = serializers.CharField(source="allocated_roll.roll_code", read_only=True)
+
+    class Meta:
+        model = RecutDocket
+        fields = [
+            "id",
+            "docket_no",
+            "recut_request",
+            "cut_order",
+            "marker",
+            "output_per_ply",
+            "planned_plies",
+            "planned_length_m",
+            "allocated_roll",
+            "allocated_roll_code",
+            "reserved_length_m",
+            "due_date",
+            "status",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+
 class RecutRequestSerializer(serializers.ModelSerializer):
+    lines = RecutLineSerializer(many=True, read_only=True)
+    dockets = RecutDocketSerializer(many=True, read_only=True)
+
     class Meta:
         model = RecutRequest
         fields = [
@@ -672,8 +748,15 @@ class RecutRequestSerializer(serializers.ModelSerializer):
             "qty_to_recut",
             "qty_completed",
             "reason",
+            "source_type",
+            "source_doc_id",
+            "gate_pass_line_id",
+            "requested_by",
+            "qc_confirmed_by",
             "approved_by",
             "status",
+            "lines",
+            "dockets",
             "created_at",
         ]
         read_only_fields = ["id", "approved_by", "created_at"]
