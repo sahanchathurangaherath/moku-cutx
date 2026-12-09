@@ -4,6 +4,7 @@ from decimal import Decimal
 from typing import Any
 
 from django.db.models import F, Sum
+from django.http import HttpResponse
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import status, viewsets
@@ -86,6 +87,12 @@ from apps.cutting.services.reconciliation import (
     reconcile_cut_order,
     record_scrap,
     return_end_bit,
+)
+from apps.cutting.services.roll_importer import (
+    build_roll_template_csv,
+    commit_roll_rows,
+    parse_roll_csv_bytes,
+    preview_roll_rows,
 )
 from apps.cutting.services.sequencing_engine import (
     FabricShortage,
@@ -179,8 +186,58 @@ class FabricRollViewSet(ScopedModelViewSet):
         "update": "cms.roll.reserve",
         "partial_update": "cms.roll.reserve",
         "reserve_atomic": "cms.roll.reserve",
+        "download_template": "cms.roll.view",
+        "upload_preview": "cms.roll.reserve",
+        "upload_commit": "cms.roll.reserve",
     }
     queryset = FabricRoll.objects.all()
+
+    def _extract_roll_rows(self, request: Request) -> list[dict]:
+        uploaded = request.FILES.get("file")
+        if uploaded is not None:
+            return parse_roll_csv_bytes(uploaded.read())
+        rows = request.data.get("rows") if isinstance(request.data, dict) else None
+        return rows if isinstance(rows, list) else []
+
+    @action(detail=False, methods=["get"], url_path="template")
+    def download_template(self, request: Request) -> HttpResponse:
+        resp = HttpResponse(build_roll_template_csv(), content_type="text/csv")
+        resp["Content-Disposition"] = 'attachment; filename="roll_inventory_template.csv"'
+        return resp
+
+    @action(detail=False, methods=["post"], url_path="upload/preview")
+    def upload_preview(self, request: Request) -> Response:
+        def _preview() -> Response:
+            rows = self._extract_roll_rows(request)
+            if not rows:
+                return Response(
+                    {"detail": "Provide either a CSV 'file' or JSON 'rows' list."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            return Response(preview_roll_rows(rows, tenant_id=request.user.tenant_id))
+
+        return self._run_scoped(request, _preview)
+
+    @action(detail=False, methods=["post"], url_path="upload/commit")
+    def upload_commit(self, request: Request) -> Response:
+        def _commit() -> Response:
+            rows = self._extract_roll_rows(request)
+            if not rows:
+                return Response(
+                    {"detail": "Provide either a CSV 'file' or JSON 'rows' list."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            p: AegisPrincipal = request.user
+            return Response(
+                commit_roll_rows(
+                    rows,
+                    tenant_id=p.tenant_id,
+                    branch_id=p.active_branch_id,
+                    user_id=p.user_id,
+                )
+            )
+
+        return self._run_scoped(request, _commit)
 
     def perform_create(self, serializer: FabricRollSerializer) -> None:
         p: AegisPrincipal = self.request.user
