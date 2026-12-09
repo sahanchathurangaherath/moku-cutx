@@ -17,6 +17,9 @@ from aegis_common.auth import AegisPrincipal
 from aegis_common.rbac import rls_scope
 from apps.cutting.events import emit_cms_event
 from apps.cutting.models import (
+    BarcodeReprintLog,
+    BundleMovementLedger,
+    ComponentBundle,
     CostComparison,
     Cut,
     CutBatch,
@@ -29,6 +32,7 @@ from apps.cutting.models import (
     FabricPickupLine,
     FabricPickupList,
     FabricRoll,
+    GarmentBundle,
     LayExecution,
     LayQCInspection,
     LaySheet,
@@ -51,8 +55,11 @@ from apps.order_book.models import OrderBookEntry
 from apps.cutting.rsms import generate_rsms_scenarios
 from apps.cutting.serializers import (
     AtomicRollReserveSerializer,
+    BarcodeReprintLogSerializer,
     BundleDispatchRequestSerializer,
+    BundleMovementLedgerSerializer,
     BundleReceiptConfirmSerializer,
+    ComponentBundleSerializer,
     CostComparisonRequestSerializer,
     CostComparisonSerializer,
     CutBatchComponentOutputSerializer,
@@ -65,6 +72,7 @@ from apps.cutting.serializers import (
     CuttingTableSerializer,
     FabricPickupListSerializer,
     FabricRollSerializer,
+    GarmentBundleSerializer,
     GenerateSequenceRequestSerializer,
     LayExecutionSerializer,
     LayQCInspectionSerializer,
@@ -93,6 +101,14 @@ from apps.cutting.services.audit_analytics import (
     compute_fabric_reconciliation,
     detect_scrap_anomalies,
     find_recut_matching_rolls,
+)
+from apps.cutting.services.bundle_service import (
+    BundleError,
+    generate_bundle_guide,
+    merge_component_bundles,
+    reprint_component_barcode,
+    scan_component_bundle,
+    split_component_bundle,
 )
 from apps.cutting.services.costing import MixedCurrencyError, compute_cost_comparison
 from apps.cutting.services.pickup_service import (
@@ -1655,3 +1671,141 @@ class ScrapAnomaliesAnalyticsView(RLSMixin, APIView):
             )
 
         return self._run_scoped(request, _calc)
+
+
+class GarmentBundleViewSet(ScopedReadOnlyViewSet):
+    serializer_class = GarmentBundleSerializer
+    module_code = "cms"
+    required_permission = "cms.cut_order.view"
+    queryset = GarmentBundle.objects.select_related("cut_order", "lay_sheet", "cut_batch").prefetch_related(
+        "component_bundles"
+    )
+
+
+class ComponentBundleViewSet(ScopedReadOnlyViewSet):
+    serializer_class = ComponentBundleSerializer
+    module_code = "cms"
+    action_permissions = {
+        "list": "cms.cut_order.view",
+        "retrieve": "cms.cut_order.view",
+        "generate_guide": "cms.bundle.create",
+        "scan": "cms.bundle.create",
+        "split": "cms.bundle.create",
+        "merge": "cms.bundle.create",
+        "reprint": "cms.bundle.create",
+    }
+    queryset = ComponentBundle.objects.select_related("garment_bundle")
+
+    @action(detail=False, methods=["post"], url_path="generate-guide")
+    def generate_guide(self, request: Request) -> Response:
+        def _gen() -> Response:
+            batch = CutBatch.objects.select_related("cut_order", "lay_sheet__cut__marker").get(
+                id=request.data["cut_batch"], tenant_id=request.user.tenant_id
+            )
+            try:
+                res = generate_bundle_guide(
+                    batch,
+                    bundle_size=int(request.data.get("bundle_size", 20)),
+                    shade_group=str(request.data.get("shade_group") or ""),
+                    user_id=request.user.user_id,
+                )
+            except BundleError as exc:
+                return Response(
+                    {"code": "BUNDLE_ERROR", "detail": str(exc)},
+                    status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
+            return Response(
+                {
+                    "cut_batch_id": res["cut_batch_id"],
+                    "garment_bundles_count": res["garment_bundles_count"],
+                    "component_bundles_count": res["component_bundles_count"],
+                    "total_component_pieces": res["total_component_pieces"],
+                },
+                status=status.HTTP_201_CREATED,
+            )
+
+        return self._run_scoped(request, _gen)
+
+    @action(detail=False, methods=["post"], url_path="scan")
+    def scan(self, request: Request) -> Response:
+        def _scan() -> Response:
+            try:
+                res = scan_component_bundle(
+                    tenant_id=request.user.tenant_id,
+                    component_bundle_code=str(request.data.get("component_bundle_code") or ""),
+                    transaction_id=str(request.data.get("transaction_id") or ""),
+                    to_location=str(request.data.get("to_location") or ""),
+                    source_doc_type=str(request.data.get("source_doc_type") or ""),
+                    source_doc_id=str(request.data.get("source_doc_id") or ""),
+                    actor_id=request.user.user_id,
+                )
+            except BundleError as exc:
+                return Response(
+                    {"code": "BUNDLE_ERROR", "detail": str(exc)},
+                    status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
+            return Response(
+                {
+                    "duplicate": res["duplicate"],
+                    "movement_id": res["movement_id"],
+                    "bundle": ComponentBundleSerializer(res["component_bundle"]).data,
+                }
+            )
+
+        return self._run_scoped(request, _scan)
+
+    @action(detail=True, methods=["post"], url_path="split")
+    def split(self, request: Request, pk: str | None = None) -> Response:
+        def _split() -> Response:
+            bundle: ComponentBundle = self.get_object()
+            try:
+                c1, c2 = split_component_bundle(
+                    bundle,
+                    split_qty=int(request.data["split_qty"]),
+                    user_id=request.user.user_id,
+                )
+            except (BundleError, KeyError, ValueError) as exc:
+                return Response(
+                    {"code": "BUNDLE_ERROR", "detail": str(exc)},
+                    status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
+            return Response(ComponentBundleSerializer([c1, c2], many=True).data, status=status.HTTP_201_CREATED)
+
+        return self._run_scoped(request, _split)
+
+    @action(detail=False, methods=["post"], url_path="merge")
+    def merge(self, request: Request) -> Response:
+        def _merge() -> Response:
+            try:
+                merged = merge_component_bundles(
+                    request.data.get("bundle_ids") or [],
+                    tenant_id=request.user.tenant_id,
+                    user_id=request.user.user_id,
+                )
+            except BundleError as exc:
+                return Response(
+                    {"code": "BUNDLE_ERROR", "detail": str(exc)},
+                    status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
+            return Response(ComponentBundleSerializer(merged).data, status=status.HTTP_201_CREATED)
+
+        return self._run_scoped(request, _merge)
+
+    @action(detail=True, methods=["post"], url_path="reprint")
+    def reprint(self, request: Request, pk: str | None = None) -> Response:
+        def _reprint() -> Response:
+            bundle: ComponentBundle = self.get_object()
+            try:
+                log = reprint_component_barcode(
+                    bundle,
+                    reason=str(request.data.get("reason") or ""),
+                    user_id=request.user.user_id,
+                )
+            except BundleError as exc:
+                return Response(
+                    {"code": "BUNDLE_ERROR", "detail": str(exc)},
+                    status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
+            return Response(BarcodeReprintLogSerializer(log).data, status=status.HTTP_201_CREATED)
+
+        return self._run_scoped(request, _reprint)
