@@ -72,4 +72,28 @@ TOOL_CATALOG: dict[str, ToolSpec] = {
         required_module="cms",
         required_permission="cms.roll.view",
     ),
+    "cms_list_component_bundles": ToolSpec(
+        name="cms_list_component_bundles",
+        endpoint="/api/v1/cms/component-bundles/",
+        required_module="cms",
+        required_permission="cms.cut_order.view",
+    ),
+    "ems_get_open_gate_passes": ToolSpec(
+        name="ems_get_open_gate_passes",
+        endpoint="/api/v1/ems/gate-passes/",
+        required_module="cms",
+        required_permission="cms.cut_order.view",
+    ),
+    "ems_get_supplier_aging": ToolSpec(
+        name="ems_get_supplier_aging",
+        endpoint="/api/v1/ems/analytics/supplier-aging/",
+        required_module="cms",
+        required_permission="cms.cut_order.view",
+    ),
+    "ems_get_cpi_summary": ToolSpec(
+        name="ems_get_cpi_summary",
+        endpoint="/api/v1/ems/analytics/cpi-summary/",
+        required_module="cms",
+        required_permission="cms.qc.view",
+    ),
 }
