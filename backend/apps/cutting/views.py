@@ -51,6 +51,9 @@ from apps.cutting.models import (
     RollInspection,
     RollLedger,
     RollSubstitutionLog,
+    SewingIssue,
+    SupermarketMovementLedger,
+    SupermarketStock,
     VarianceRecord,
 )
 from apps.order_book.models import OrderBookEntry
@@ -97,6 +100,8 @@ from apps.cutting.serializers import (
     RollScrapRequestSerializer,
     RollSubstitutionLogSerializer,
     RSMSRecommendRequestSerializer,
+    SewingIssueSerializer,
+    SupermarketStockSerializer,
     VarianceRecordSerializer,
 )
 from apps.cutting.services import matching
@@ -114,7 +119,15 @@ from apps.cutting.services.bundle_service import (
     scan_component_bundle,
     split_component_bundle,
 )
+from apps.cutting.services.capacity_planner import auto_plan_dockets
 from apps.cutting.services.costing import MixedCurrencyError, compute_cost_comparison
+from apps.cutting.services.kpi_reports import (
+    report_oc_cutting_tracker,
+    report_plan_achievement,
+    report_recut_dashboard,
+    report_sewing_readiness,
+    report_table_utilization,
+)
 from apps.cutting.services.maker_checker import MakerCheckerViolation
 from apps.cutting.services.pickup_service import (
     PickupError,
@@ -146,6 +159,13 @@ from apps.cutting.services.sequencing_engine import (
     FabricShortage,
     generate_for_cut_order,
     release_planned_reservation,
+)
+from apps.cutting.services.supermarket_service import (
+    SupermarketError,
+    compute_supermarket_readiness,
+    issue_complete_sets_to_sewing,
+    receive_into_supermarket,
+    return_from_sewing,
 )
 from apps.cutting.services.variance import (
     apply_variance,
@@ -1926,3 +1946,173 @@ class ComponentBundleViewSet(ScopedReadOnlyViewSet):
             return Response(BarcodeReprintLogSerializer(log).data, status=status.HTTP_201_CREATED)
 
         return self._run_scoped(request, _reprint)
+
+
+class SupermarketViewSet(ScopedReadOnlyViewSet):
+    serializer_class = SupermarketStockSerializer
+    module_code = "cms"
+    action_permissions = {
+        "list": "cms.cut_order.view",
+        "retrieve": "cms.cut_order.view",
+        "receive": "cms.bundle.create",
+        "readiness": "cms.cut_order.view",
+        "issue_sewing": "cms.bundle.create",
+        "return_sewing": "cms.bundle.create",
+    }
+    queryset = SupermarketStock.objects.select_related("cut_order", "component_bundle")
+
+    @action(detail=False, methods=["post"], url_path="receive")
+    def receive(self, request: Request) -> Response:
+        def _recv() -> Response:
+            cb = ComponentBundle.objects.get(id=request.data["component_bundle"], tenant_id=request.user.tenant_id)
+            try:
+                stock = receive_into_supermarket(
+                    cb,
+                    bin_location=str(request.data.get("bin_location") or "SM-A1"),
+                    movement_type=str(
+                        request.data.get("movement_type") or SupermarketMovementLedger.MovementType.RECEIPT_DIRECT
+                    ),
+                    sequence_ids=request.data.get("sequence_ids"),
+                    reference_no=str(request.data.get("reference_no") or ""),
+                    user_id=request.user.user_id,
+                )
+            except SupermarketError as exc:
+                return Response(
+                    {"code": "SUPERMARKET_ERROR", "detail": str(exc)},
+                    status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
+            return Response(SupermarketStockSerializer(stock).data, status=status.HTTP_201_CREATED)
+
+        return self._run_scoped(request, _recv)
+
+    @action(detail=False, methods=["get"], url_path="readiness")
+    def readiness(self, request: Request) -> Response:
+        def _ready() -> Response:
+            co = CutOrder.objects.get(id=request.query_params["cut_order"], tenant_id=request.user.tenant_id)
+            return Response(compute_supermarket_readiness(co))
+
+        return self._run_scoped(request, _ready)
+
+    @action(detail=False, methods=["post"], url_path="issue-sewing")
+    def issue_sewing(self, request: Request) -> Response:
+        def _issue() -> Response:
+            from datetime import date as _date
+
+            co = CutOrder.objects.get(id=request.data["cut_order"], tenant_id=request.user.tenant_id)
+            plan_dt = request.data.get("sewing_plan_date")
+            try:
+                issue = issue_complete_sets_to_sewing(
+                    co,
+                    sewing_line_code=str(request.data.get("sewing_line_code") or ""),
+                    size_code=str(request.data.get("size_code") or ""),
+                    shade_group=str(request.data.get("shade_group") or "A"),
+                    sets_qty=request.data.get("sets_qty"),
+                    sequence_ids=request.data.get("sequence_ids"),
+                    sewing_plan_date=_date.fromisoformat(plan_dt) if plan_dt else None,
+                    user_id=request.user.user_id,
+                )
+            except SupermarketError as exc:
+                return Response(
+                    {"code": "INSUFFICIENT_COMPLETE_SETS", "detail": str(exc)},
+                    status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
+            return Response(SewingIssueSerializer(issue).data, status=status.HTTP_201_CREATED)
+
+        return self._run_scoped(request, _issue)
+
+    @action(detail=False, methods=["post"], url_path="return-sewing")
+    def return_sewing(self, request: Request) -> Response:
+        def _ret() -> Response:
+            issue = SewingIssue.objects.get(id=request.data["sewing_issue"], tenant_id=request.user.tenant_id)
+            try:
+                updated = return_from_sewing(
+                    issue,
+                    sequence_ids=request.data.get("sequence_ids") or [],
+                    condition_ok=bool(request.data.get("condition_ok", True)),
+                    user_id=request.user.user_id,
+                )
+            except SupermarketError as exc:
+                return Response(
+                    {"code": "SUPERMARKET_ERROR", "detail": str(exc)},
+                    status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
+            return Response(SewingIssueSerializer(updated).data)
+
+        return self._run_scoped(request, _ret)
+
+
+class CapacityAutoPlanView(RLSMixin, APIView):
+    module_code = "cms"
+    required_permission = "cms.cut_order.create"
+
+    def post(self, request: Request) -> Response:
+        def _run() -> Response:
+            from datetime import date as _date
+
+            p: AegisPrincipal = request.user
+            start_raw = request.data.get("start_from")
+            return Response(
+                auto_plan_dockets(
+                    tenant_id=p.tenant_id,
+                    branch_id=p.active_branch_id,
+                    default_ems_lead_days=int(request.data.get("default_ems_lead_days", 2)),
+                    start_from=_date.fromisoformat(start_raw) if start_raw else None,
+                    user_id=p.user_id,
+                )
+            )
+
+        return self._run_scoped(request, _run)
+
+
+class OCCuttingTrackerReportView(RLSMixin, APIView):
+    module_code = "cms"
+    required_permission = "cms.cut_order.view"
+
+    def get(self, request: Request) -> Response:
+        return self._run_scoped(
+            request, lambda: Response(report_oc_cutting_tracker(tenant_id=request.user.tenant_id))
+        )
+
+
+class PlanAchievementReportView(RLSMixin, APIView):
+    module_code = "cms"
+    required_permission = "cms.cut_order.view"
+
+    def get(self, request: Request) -> Response:
+        return self._run_scoped(
+            request, lambda: Response(report_plan_achievement(tenant_id=request.user.tenant_id))
+        )
+
+
+class TableUtilizationReportView(RLSMixin, APIView):
+    module_code = "cms"
+    required_permission = "cms.cut_order.view"
+
+    def get(self, request: Request) -> Response:
+        from datetime import date as _date
+
+        dt_raw = request.query_params.get("date")
+        dt = _date.fromisoformat(dt_raw) if dt_raw else None
+        return self._run_scoped(
+            request, lambda: Response(report_table_utilization(tenant_id=request.user.tenant_id, target_date=dt))
+        )
+
+
+class SewingReadinessReportView(RLSMixin, APIView):
+    module_code = "cms"
+    required_permission = "cms.cut_order.view"
+
+    def get(self, request: Request) -> Response:
+        return self._run_scoped(
+            request, lambda: Response(report_sewing_readiness(tenant_id=request.user.tenant_id))
+        )
+
+
+class RecutDashboardReportView(RLSMixin, APIView):
+    module_code = "cms"
+    required_permission = "cms.cut_order.view"
+
+    def get(self, request: Request) -> Response:
+        return self._run_scoped(
+            request, lambda: Response(report_recut_dashboard(tenant_id=request.user.tenant_id))
+        )
