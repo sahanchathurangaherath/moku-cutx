@@ -47,26 +47,36 @@ async def run_cutting_quality_agent(
         findings.append(f"{len(failed_panels)} panel QC inspection(s) failed; recut review needed.")
 
     recuts = (recut_res.get("data") or []) if recut_res.get("ok") else []
-    open_recuts = [r for r in recuts if r.get("status") in ("OPEN", "PENDING")]
+    open_recuts = [
+        r for r in recuts if str(r.get("status", "")).lower() in ("open", "submitted", "approved", "material_pending")
+    ]
     if open_recuts:
         top_r = open_recuts[0]
         if severity == "LOW":
             severity = "MEDIUM"
         metrics["open_recut_requests"] = str(len(open_recuts))
-        findings.append(f"{len(open_recuts)} open recut request(s) awaiting matching-shade roll allocation.")
+        match_res = await cms.call_tool("cms_find_recut_matching_rolls", {"recut_request_id": str(top_r.get("id", ""))})
+        matched_rolls = ((match_res.get("data") or {}).get("matching_rolls") or []) if match_res.get("ok") else []
+        top_roll_hint = f" Best remnant: {matched_rolls[0]['roll_code']}." if matched_rolls else ""
+        findings.append(
+            f"{len(open_recuts)} open recut request(s) awaiting maker-checker approval / remnant allocation.{top_roll_hint}"
+        )
         citations.append(
             EvidenceCitation(
                 source="cms:recuts",
                 reference_id=str(top_r.get("id", "recut")),
-                fact=f"status={top_r.get('status')}",
+                fact=f"status={top_r.get('status')}, qty_to_recut={top_r.get('qty_to_recut')}",
             )
         )
         proposed = ProposedERPAction(
-            action_type="ALLOCATE_RECUT_SHADE_ROLL",
+            action_type="APPROVE_RECUT_DOCKET_REMNANT",
             target_resource_id=str(top_r.get("id", "")),
-            required_approver_role="cutting_supervisor",
-            reason="Open recut request requires matching shade/width roll allocation.",
-            suggested_payload={"recut_id": str(top_r.get("id", ""))},
+            required_approver_role="cutting_planner",
+            reason=f"Open recut request ({top_r.get('qty_to_recut')} pcs) requires maker-checker approval & remnant reservation.",
+            suggested_payload={
+                "recut_id": str(top_r.get("id", "")),
+                "recommended_roll": matched_rolls[0]["roll_code"] if matched_rolls else None,
+            },
         )
 
     if not findings:
