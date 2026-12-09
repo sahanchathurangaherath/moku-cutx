@@ -35,6 +35,12 @@ from apps.cutting.models.markers import (
 )
 from apps.cutting.models.pickup import FabricPickupLine, FabricPickupList, RollSubstitutionLog
 from apps.cutting.models.recut import RecutDocket, RecutLine, ReplacementLink
+from apps.cutting.models.supermarket import (
+    SewingIssue,
+    SewingIssueLine,
+    SupermarketMovementLedger,
+    SupermarketStock,
+)
 from apps.cutting.models.planning import (
     Cut,
     CutDocket,
@@ -90,6 +96,10 @@ __all__ = [
     "RollInspection",
     "RollLedger",
     "RollSubstitutionLog",
+    "SewingIssue",
+    "SewingIssueLine",
+    "SupermarketMovementLedger",
+    "SupermarketStock",
     "TableDayOverride",
     "VarianceRecord",
 ]
