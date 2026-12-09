@@ -32,6 +32,7 @@ INSTALLED_APPS = [
     "apps.identity",
     "apps.order_book",
     "apps.cutting",
+    "apps.embellishment",
     "apps.ai_assistant",
 ]
 
