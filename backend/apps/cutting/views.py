@@ -44,6 +44,8 @@ from apps.cutting.models import (
     MarkerRatio,
     MiniMarker,
     RSMSOptimizationPolicy,
+    RecutDocket,
+    RecutLine,
     RecutRequest,
     ReoptimizationRun,
     RollInspection,
@@ -85,7 +87,9 @@ from apps.cutting.serializers import (
     RSMSOptimizationPolicySerializer,
     OrderBookCMSSerializer,
     ReconcileCutOrderRequestSerializer,
+    RecutDocketSerializer,
     RecutRequestSerializer,
+    ReplacementLinkSerializer,
     ReoptimizationRunSerializer,
     RollInspectionSerializer,
     RollLedgerSerializer,
@@ -111,11 +115,20 @@ from apps.cutting.services.bundle_service import (
     split_component_bundle,
 )
 from apps.cutting.services.costing import MixedCurrencyError, compute_cost_comparison
+from apps.cutting.services.maker_checker import MakerCheckerViolation
 from apps.cutting.services.pickup_service import (
     PickupError,
     generate_pickup_list,
     issue_pickup_line_by_scan,
     substitute_pickup_roll,
+)
+from apps.cutting.services.recut_service import (
+    RecutError,
+    approve_recut_request,
+    cancel_recut_request,
+    complete_recut_replacement,
+    create_recut_docket,
+    create_structured_recut,
 )
 from apps.cutting.services.reconciliation import (
     ExcessReturnError,
@@ -1429,21 +1442,118 @@ class RecutRequestViewSet(ScopedModelViewSet):
         "retrieve": "cms.qc.view",
         "create": "cms.cut_order.create",
         "partial_update": "cms.cut_order.create",
+        "create_structured": "cms.cut_order.create",
         "approve": "cms.cut_order.approve",
+        "create_docket": "cms.cut_order.create",
+        "complete_replacement": "cms.cut_order.create",
+        "cancel_recut": "cms.cut_order.approve",
         "complete": "cms.cut_order.create",
     }
-    queryset = RecutRequest.objects.select_related("cut_order", "lay_sheet", "cut_batch", "panel_qc", "bundle")
+    queryset = RecutRequest.objects.select_related(
+        "cut_order", "lay_sheet", "cut_batch", "panel_qc", "bundle"
+    ).prefetch_related("lines__replacement_links__replacement_component_bundle", "dockets__allocated_roll")
+
+    @action(detail=False, methods=["post"], url_path="create-structured")
+    def create_structured(self, request: Request) -> Response:
+        def _create() -> Response:
+            p: AegisPrincipal = request.user
+            co = CutOrder.objects.get(id=request.data["cut_order"], tenant_id=p.tenant_id)
+            try:
+                recut = create_structured_recut(
+                    tenant_id=p.tenant_id,
+                    branch_id=p.active_branch_id,
+                    cut_order=co,
+                    source_type=str(request.data.get("source_type") or RecutRequest.SourceType.CUTTING_BUNDLING),
+                    reason=str(request.data.get("reason") or ""),
+                    lines=request.data.get("lines") or [],
+                    source_doc_id=str(request.data.get("source_doc_id") or ""),
+                    gate_pass_line_id=request.data.get("gate_pass_line_id"),
+                    requested_by=p.user_id,
+                )
+            except RecutError as exc:
+                return Response({"code": "RECUT_ERROR", "detail": str(exc)}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+            return Response(RecutRequestSerializer(recut).data, status=status.HTTP_201_CREATED)
+
+        return self._run_scoped(request, _create)
 
     @action(detail=True, methods=["post"])
     def approve(self, request: Request, pk: str | None = None) -> Response:
         def _approve() -> Response:
             recut: RecutRequest = self.get_object()
-            recut.status = RecutRequest.Status.APPROVED
-            recut.approved_by = request.user.user_id
-            recut.save(update_fields=["status", "approved_by", "updated_at"])
+            try:
+                recut = approve_recut_request(
+                    recut,
+                    approver_id=request.user.user_id,
+                    is_super_admin=request.user.is_super_admin,
+                )
+            except MakerCheckerViolation as exc:
+                return Response(
+                    {"code": "MAKER_CHECKER_VIOLATION", "detail": str(exc)},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
             return Response(RecutRequestSerializer(recut).data)
 
         return self._run_scoped(request, _approve)
+
+    @action(detail=True, methods=["post"], url_path="create-docket")
+    def create_docket(self, request: Request, pk: str | None = None) -> Response:
+        def _docket() -> Response:
+            from datetime import date as _date
+
+            recut: RecutRequest = self.get_object()
+            marker = Marker.objects.get(id=request.data["marker"], tenant_id=request.user.tenant_id)
+            due_raw = request.data.get("due_date")
+            try:
+                docket = create_recut_docket(
+                    recut,
+                    marker=marker,
+                    output_per_ply=request.data.get("output_per_ply"),
+                    due_date=_date.fromisoformat(due_raw) if due_raw else None,
+                    user_id=request.user.user_id,
+                )
+            except RecutError as exc:
+                return Response({"code": "RECUT_ERROR", "detail": str(exc)}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+            return Response(RecutDocketSerializer(docket).data, status=status.HTTP_201_CREATED)
+
+        return self._run_scoped(request, _docket)
+
+    @action(detail=True, methods=["post"], url_path="complete-replacement")
+    def complete_replacement(self, request: Request, pk: str | None = None) -> Response:
+        def _rep() -> Response:
+            from apps.embellishment.models import ComponentRoute
+
+            recut: RecutRequest = self.get_object()
+            docket = RecutDocket.objects.get(id=request.data["recut_docket"], recut_request=recut)
+            line = RecutLine.objects.get(id=request.data["recut_line"], recut_request=recut)
+            route = None
+            if request.data.get("route"):
+                route = ComponentRoute.objects.get(id=request.data["route"], tenant_id=request.user.tenant_id)
+            try:
+                link = complete_recut_replacement(
+                    docket,
+                    recut_line=line,
+                    accepted_qty=int(request.data["accepted_qty"]),
+                    accepted_sequence_ids=request.data.get("accepted_sequence_ids"),
+                    route=route,
+                    user_id=request.user.user_id,
+                )
+            except (RecutError, KeyError, ValueError) as exc:
+                return Response({"code": "RECUT_ERROR", "detail": str(exc)}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+            return Response(ReplacementLinkSerializer(link).data, status=status.HTTP_201_CREATED)
+
+        return self._run_scoped(request, _rep)
+
+    @action(detail=True, methods=["post"], url_path="cancel")
+    def cancel_recut(self, request: Request, pk: str | None = None) -> Response:
+        def _cancel() -> Response:
+            recut: RecutRequest = self.get_object()
+            try:
+                recut = cancel_recut_request(recut, user_id=request.user.user_id)
+            except RecutError as exc:
+                return Response({"code": "RECUT_ERROR", "detail": str(exc)}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+            return Response(RecutRequestSerializer(recut).data)
+
+        return self._run_scoped(request, _cancel)
 
     @action(detail=True, methods=["post"])
     def complete(self, request: Request, pk: str | None = None) -> Response:
@@ -1475,6 +1585,13 @@ class RecutRequestViewSet(ScopedModelViewSet):
             return Response(RecutRequestSerializer(recut).data)
 
         return self._run_scoped(request, _complete)
+
+
+class RecutDocketViewSet(ScopedReadOnlyViewSet):
+    serializer_class = RecutDocketSerializer
+    module_code = "cms"
+    required_permission = "cms.cut_order.view"
+    queryset = RecutDocket.objects.select_related("recut_request", "cut_order", "marker", "allocated_roll")
 
 
 class CutBundleViewSet(ScopedModelViewSet):
