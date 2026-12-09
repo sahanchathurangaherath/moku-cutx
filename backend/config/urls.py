@@ -38,6 +38,7 @@ from apps.cutting.views import (
     MarkerViewSet,
     MiniMarkerViewSet,
     RSMSOptimizationPolicyViewSet,
+    RecutDocketViewSet,
     RecutMatchingRollsView,
     RecutRequestViewSet,
     ReoptimizationViewSet,
@@ -101,6 +102,7 @@ cms_router.register("reoptimize", ReoptimizationViewSet, basename="cms-reoptimiz
 cms_router.register("cut-batches", CutBatchViewSet, basename="cms-cut-batch")
 cms_router.register("panel-qc", CutPanelQCViewSet, basename="cms-panel-qc")
 cms_router.register("recuts", RecutRequestViewSet, basename="cms-recut")
+cms_router.register("recut-dockets", RecutDocketViewSet, basename="cms-recut-docket")
 cms_router.register("bundles", CutBundleViewSet, basename="cms-bundle")
 cms_router.register("garment-bundles", GarmentBundleViewSet, basename="cms-garment-bundle")
 cms_router.register("component-bundles", ComponentBundleViewSet, basename="cms-component-bundle")
