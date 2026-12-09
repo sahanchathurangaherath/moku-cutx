@@ -8,6 +8,7 @@ import httpx
 from langgraph.graph import END, START, StateGraph
 
 from app.agents.cutting_quality import run_cutting_quality_agent
+from app.agents.ems_reconciliation import run_ems_reconciliation_agent
 from app.agents.fabric_reconciliation import run_fabric_reconciliation_agent
 from app.agents.rsms_planning import run_rsms_planning_agent
 from app.config import Settings
@@ -47,9 +48,11 @@ def route_intent(state: AegisGraphState) -> dict[str, Any]:
         routes.append("rsms_planning")
     if any(k in q for k in ("qc", "quality", "recut", "defect", "shade", "fail", "hold")):
         routes.append("cutting_quality")
+    if any(k in q for k in ("embellish", "ems", "gate pass", "cpi", "supplier", "rework", "print", "embroid")):
+        routes.append("ems_reconciliation")
 
     if not routes:
-        routes = ["fabric_reconciliation", "rsms_planning", "cutting_quality"]
+        routes = ["fabric_reconciliation", "rsms_planning", "cutting_quality", "ems_reconciliation"]
 
     return {"target_so": target_so, "routes": routes, "suggestions": []}
 
@@ -68,6 +71,8 @@ async def run_specialists_node(state: AegisGraphState) -> dict[str, Any]:
             tasks.append(run_rsms_planning_agent(cms=cms))
         elif route == "cutting_quality":
             tasks.append(run_cutting_quality_agent(cms=cms))
+        elif route == "ems_reconciliation":
+            tasks.append(run_ems_reconciliation_agent(cms=cms))
 
     results: list[AgentSuggestion] = await asyncio.gather(*tasks) if tasks else []
     return {"suggestions": [r.model_dump() for r in results]}
