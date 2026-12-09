@@ -19,9 +19,11 @@ from apps.cutting.models import (
     LaySheet,
     LaySheetRollLine,
     Marker,
+    MarkerComponent,
     MarkerPoint,
     MarkerRatio,
     MiniMarker,
+    RSMSOptimizationPolicy,
     RecutRequest,
     ReoptimizationRun,
     RollInspection,
@@ -152,11 +154,45 @@ class MiniMarkerSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at"]
 
 
+class MarkerComponentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = MarkerComponent
+        fields = [
+            "id",
+            "marker",
+            "component_code",
+            "component_name",
+            "pieces_per_garment",
+            "requires_embellishment",
+            "created_at",
+        ]
+        read_only_fields = ["id", "created_at"]
+
+
+class RSMSOptimizationPolicySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = RSMSOptimizationPolicy
+        fields = [
+            "id",
+            "name",
+            "buyer_name",
+            "shortage_weight",
+            "waste_weight",
+            "reusable_remnant_min_m",
+            "roll_change_penalty",
+            "allow_splice",
+            "is_default",
+            "created_at",
+        ]
+        read_only_fields = ["id", "created_at"]
+
+
 class MarkerSerializer(serializers.ModelSerializer):
     effective_length_m = serializers.DecimalField(max_digits=12, decimal_places=4, read_only=True)
     units_per_ply = serializers.IntegerField(read_only=True)
     points = MarkerPointSerializer(many=True, read_only=True)
     ratios = MarkerRatioSerializer(many=True, read_only=True)
+    components = MarkerComponentSerializer(many=True, read_only=True)
 
     class Meta:
         model = Marker
@@ -168,6 +204,8 @@ class MarkerSerializer(serializers.ModelSerializer):
             "fabric_code",
             "fabric_component",
             "marker_type",
+            "fabric_direction",
+            "is_recut_marker",
             "shrinkage_group",
             "status",
             "superseded_by",
@@ -183,6 +221,7 @@ class MarkerSerializer(serializers.ModelSerializer):
             "source_file",
             "points",
             "ratios",
+            "components",
             "created_at",
         ]
         read_only_fields = ["id", "status", "superseded_by", "effective_length_m", "units_per_ply", "created_at"]
@@ -331,6 +370,8 @@ class LaySheetSerializer(serializers.ModelSerializer):
             "lay_qc_cleared",
             "qc_exception_by",
             "qc_exception_reason",
+            "material_status",
+            "manual_override_reason",
             "lines",
             "created_at",
         ]
