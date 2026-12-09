@@ -1,9 +1,11 @@
 from apps.cutting.models.bundling import CMSOutboxEvent, CutBundle
 from apps.cutting.models.execution import (
     CutBatch,
+    CutBatchComponentOutput,
     CutPanelQC,
     LayExecution,
     LayQCInspection,
+    LaySpreadingRollUsage,
     RecutRequest,
     ReoptimizationRun,
     VarianceRecord,
@@ -24,6 +26,7 @@ from apps.cutting.models.markers import (
     MiniMarker,
     RSMSOptimizationPolicy,
 )
+from apps.cutting.models.pickup import FabricPickupLine, FabricPickupList, RollSubstitutionLog
 from apps.cutting.models.planning import (
     Cut,
     CutDocket,
@@ -41,6 +44,7 @@ __all__ = [
     "CostComparison",
     "Cut",
     "CutBatch",
+    "CutBatchComponentOutput",
     "CutBundle",
     "CutDocket",
     "CutDocketSegment",
@@ -48,12 +52,15 @@ __all__ = [
     "CutPanelQC",
     "CuttingTable",
     "FabricAllocation",
+    "FabricPickupLine",
+    "FabricPickupList",
     "FabricPool",
     "FabricRoll",
     "LayExecution",
     "LayQCInspection",
     "LaySheet",
     "LaySheetRollLine",
+    "LaySpreadingRollUsage",
     "Marker",
     "MarkerComponent",
     "MarkerPoint",
@@ -67,6 +74,7 @@ __all__ = [
     "ReoptimizationRun",
     "RollInspection",
     "RollLedger",
+    "RollSubstitutionLog",
     "TableDayOverride",
     "VarianceRecord",
 ]
