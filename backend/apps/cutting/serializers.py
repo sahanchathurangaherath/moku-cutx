@@ -45,6 +45,10 @@ class OrderBookCMSSerializer(serializers.ModelSerializer):
             "size_matrix",
             "total_qty",
             "ex_factory_date",
+            "sewing_input_date",
+            "revision_no",
+            "approval_status",
+            "requires_replan_approval",
         ]
 
 
@@ -73,6 +77,9 @@ class FabricRollSerializer(serializers.ModelSerializer):
             "used_length_m",
             "unusable_length_m",
             "available_length_m",
+            "weight_kg",
+            "gsm",
+            "approved_m_per_kg_factor",
             "cost_rate",
             "cost_currency",
             "location",
