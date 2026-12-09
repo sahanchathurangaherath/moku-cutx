@@ -94,6 +94,11 @@ class FabricRoll(TenantBranchScopedModel):
     unusable_length_m = models.DecimalField(max_digits=12, decimal_places=4, default=Decimal("0.0000"))
     available_length_m = models.DecimalField(max_digits=12, decimal_places=4, default=Decimal("0.0000"))
 
+    # Optional weight-to-length conversion (FR-02)
+    weight_kg = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
+    gsm = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    approved_m_per_kg_factor = models.DecimalField(max_digits=10, decimal_places=4, null=True, blank=True)
+
     cost_rate = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
     cost_currency = models.CharField(max_length=8, default="USD")
     location = models.CharField(max_length=100, blank=True, default="")
@@ -114,9 +119,24 @@ class FabricRoll(TenantBranchScopedModel):
             self.available_length_m = max(avail, Decimal("0.0000")).quantize(Decimal("0.0001"))
         return self.available_length_m
 
+    def derive_length_from_weight(self) -> Decimal | None:
+        """Convert weight-only rolls to canonical metres using an approved m/kg factor (FR-02)."""
+        if self.weight_kg and self.approved_m_per_kg_factor:
+            if self.weight_kg > Decimal("0") and self.approved_m_per_kg_factor > Decimal("0"):
+                return (Decimal(self.weight_kg) * Decimal(self.approved_m_per_kg_factor)).quantize(
+                    Decimal("0.0001")
+                )
+        return None
+
     def save(self, *args, **kwargs) -> None:
-        if self.tag_length_m == Decimal("0") and self.available_length_m > Decimal("0"):
-            self.tag_length_m = self.available_length_m
+        if self.tag_length_m == Decimal("0"):
+            if self.available_length_m > Decimal("0"):
+                self.tag_length_m = self.available_length_m
+            else:
+                derived = self.derive_length_from_weight()
+                if derived is not None:
+                    self.tag_length_m = derived
+                    self.available_length_m = derived
         super().save(*args, **kwargs)
 
 
