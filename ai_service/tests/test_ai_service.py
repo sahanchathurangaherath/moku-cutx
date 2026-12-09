@@ -1,0 +1,110 @@
+from __future__ import annotations
+
+import asyncio
+import json
+
+import httpx
+
+from app.agents.supervisor import build_supervisor_graph, extract_sales_order, route_intent, run_cms_rms_supervisor
+from app.config import Settings
+from app.llm.pseudonymizer import Pseudonymizer
+from app.security import Principal
+from app.tools.cms_client import CMSToolClient
+
+
+def _principal(*, permissions: set[str] | None = None) -> Principal:
+    return Principal(
+        user_id="11111111-1111-1111-1111-111111111111",
+        email="cutting.sup@acme.local",
+        is_super_admin=False,
+        tenant_id="22222222-2222-2222-2222-222222222222",
+        active_branch_id="33333333-3333-3333-3333-333333333333",
+        active_department_id="44444444-4444-4444-4444-444444444444",
+        active_department_code="CUTTING",
+        entitled_modules=frozenset({"core", "cms", "ai"}),
+        roles=frozenset({"cutting_supervisor"}),
+        permissions=frozenset(
+            permissions
+            if permissions is not None
+            else {"cms.cut_order.view", "cms.roll.view", "cms.qc.view", "ai.assistant.ask"}
+        ),
+        raw_token="dummy-jwt-token",
+    )
+
+
+def test_pseudonymizer_redacts_emails_and_buyer_entities() -> None:
+    p = Pseudonymizer(sensitive_terms=["Acme Buyer Corp"])
+    redacted = p.redact("Email cutting.sup@acme.local about Acme Buyer Corp leakage.")
+    assert "cutting.sup@acme.local" not in redacted
+    assert "Acme Buyer Corp" not in redacted
+    restored = p.restore(redacted)
+    assert "cutting.sup@acme.local" in restored
+    assert "Acme Buyer Corp" in restored
+
+
+def test_route_intent_and_sales_order_extraction() -> None:
+    assert extract_sales_order("Audit fabric leakage for so-2026-221") == "SO-2026-221"
+    r1 = route_intent({"question": "Audit fabric leakage for SO-2026-221"})
+    assert r1["routes"] == ["fabric_reconciliation"]
+    assert r1["target_so"] == "SO-2026-221"
+
+    r2 = route_intent({"question": "Give me a full overview"})
+    assert r2["routes"] == ["fabric_reconciliation", "rsms_planning", "cutting_quality"]
+
+
+def test_cms_tool_client_enforces_permissions_and_calls_rest_api() -> None:
+    async def _run() -> None:
+        def _handler(request: httpx.Request) -> httpx.Response:
+            assert request.headers["Authorization"] == "Bearer dummy-jwt-token"
+            if request.url.path == "/api/v1/cms/analytics/fabric-reconciliation/":
+                return httpx.Response(
+                    200,
+                    json=[
+                        {
+                            "cut_order_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                            "cut_order_no": "CO-221",
+                            "cut_order_version": 3,
+                            "sales_order_no": "SO-2026-221",
+                            "issued_m": "65.0000",
+                            "expected_used_m": "50.0000",
+                            "returned_end_bit_m": "5.0000",
+                            "scrap_m": "0.0000",
+                            "unaccounted_m": "10.0000",
+                            "unaccounted_pct": "15.38",
+                            "exceeds_threshold": True,
+                        }
+                    ],
+                )
+            return httpx.Response(200, json=[])
+
+        transport = httpx.MockTransport(_handler)
+        settings = Settings(
+            cms_base_url="http://cms.local",
+            disable_gemini=True,
+            disable_ollama=True,
+        )
+        async with httpx.AsyncClient(transport=transport) as client:
+            # Missing permission must be denied before HTTP call
+            restricted = CMSToolClient(client, settings, _principal(permissions=set()))
+            denied = await restricted.call_tool("cms_get_fabric_reconciliation")
+            assert denied["ok"] is False
+            assert "Missing permission" in denied["error"]
+
+            # Full supervisor graph run against mocked CMS REST APIs
+            cms = CMSToolClient(client, settings, _principal())
+            graph = build_supervisor_graph()
+            synthesis = await run_cms_rms_supervisor(
+                graph=graph,
+                http_client=client,
+                settings=settings,
+                cms=cms,
+                question="Audit fabric leakage for SO-2026-221",
+            )
+            assert synthesis["risk_level"] == "critical"
+            assert synthesis["agents_invoked"] == ["FabricReconciliationAgent"]
+            assert synthesis["proposed_action"]["action_type"] == "HOLD_CUT_ORDER_AUDIT"
+            assert synthesis["proposed_action"]["target_resource_version"] == 3
+            assert synthesis["model_name"] == "aegis-supervisor-deterministic-v3"
+            assert json.dumps(synthesis)  # JSON serializable
+
+    asyncio.run(_run())
