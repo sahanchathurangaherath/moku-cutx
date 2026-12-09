@@ -31,9 +31,11 @@ from apps.cutting.models import (
     LaySheet,
     LaySheetRollLine,
     Marker,
+    MarkerComponent,
     MarkerPoint,
     MarkerRatio,
     MiniMarker,
+    RSMSOptimizationPolicy,
     RecutRequest,
     ReoptimizationRun,
     RollInspection,
@@ -60,9 +62,11 @@ from apps.cutting.serializers import (
     LayExecutionSerializer,
     LayQCInspectionSerializer,
     LaySheetSerializer,
+    MarkerComponentSerializer,
     MarkerPointSerializer,
     MarkerSerializer,
     MiniMarkerSerializer,
+    RSMSOptimizationPolicySerializer,
     OrderBookCMSSerializer,
     ReconcileCutOrderRequestSerializer,
     RecutRequestSerializer,
@@ -603,6 +607,34 @@ class MiniMarkerViewSet(ScopedModelViewSet):
         "create": "cms.cut_order.create",
     }
     queryset = MiniMarker.objects.all()
+
+
+class MarkerComponentViewSet(ScopedModelViewSet):
+    serializer_class = MarkerComponentSerializer
+    module_code = "cms"
+    action_permissions = {
+        "list": "cms.cut_order.view",
+        "retrieve": "cms.cut_order.view",
+        "create": "cms.cut_order.create",
+        "update": "cms.cut_order.create",
+        "partial_update": "cms.cut_order.create",
+        "destroy": "cms.cut_order.create",
+    }
+    queryset = MarkerComponent.objects.select_related("marker")
+
+
+class RSMSOptimizationPolicyViewSet(ScopedModelViewSet):
+    serializer_class = RSMSOptimizationPolicySerializer
+    module_code = "cms"
+    action_permissions = {
+        "list": "cms.cut_order.view",
+        "retrieve": "cms.cut_order.view",
+        "create": "cms.cut_order.approve",
+        "update": "cms.cut_order.approve",
+        "partial_update": "cms.cut_order.approve",
+        "destroy": "cms.cut_order.approve",
+    }
+    queryset = RSMSOptimizationPolicy.objects.all()
 
 
 class CuttingTableViewSet(ScopedModelViewSet):
