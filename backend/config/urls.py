@@ -13,6 +13,7 @@ from apps.ai_assistant.views import (
     AIDeliberationIngestView,
 )
 from apps.cutting.views import (
+    CapacityAutoPlanView,
     CMSOrderBookViewSet,
     ComponentBundleViewSet,
     CostComparisonViewSet,
@@ -37,6 +38,9 @@ from apps.cutting.views import (
     MarkerPointViewSet,
     MarkerViewSet,
     MiniMarkerViewSet,
+    OCCuttingTrackerReportView,
+    PlanAchievementReportView,
+    RecutDashboardReportView,
     RSMSOptimizationPolicyViewSet,
     RecutDocketViewSet,
     RecutMatchingRollsView,
@@ -48,6 +52,9 @@ from apps.cutting.views import (
     RollScrapView,
     RSMSRecommendView,
     ScrapAnomaliesAnalyticsView,
+    SewingReadinessReportView,
+    SupermarketViewSet,
+    TableUtilizationReportView,
     VarianceRecordViewSet,
 )
 from apps.identity.console_views import (
@@ -106,6 +113,7 @@ cms_router.register("recut-dockets", RecutDocketViewSet, basename="cms-recut-doc
 cms_router.register("bundles", CutBundleViewSet, basename="cms-bundle")
 cms_router.register("garment-bundles", GarmentBundleViewSet, basename="cms-garment-bundle")
 cms_router.register("component-bundles", ComponentBundleViewSet, basename="cms-component-bundle")
+cms_router.register("supermarket", SupermarketViewSet, basename="cms-supermarket")
 
 urlpatterns = [
     path("health/live/", health_live, name="health-live"),
@@ -145,6 +153,12 @@ urlpatterns = [
         ScrapAnomaliesAnalyticsView.as_view(),
         name="cms-analytics-scrap-anomalies",
     ),
+    path("api/v1/cms/planning/auto-plan/", CapacityAutoPlanView.as_view(), name="cms-planning-auto-plan"),
+    path("api/v1/cms/reports/oc-cutting-tracker/", OCCuttingTrackerReportView.as_view(), name="cms-report-oc-tracker"),
+    path("api/v1/cms/reports/plan-achievement/", PlanAchievementReportView.as_view(), name="cms-report-plan-achievement"),
+    path("api/v1/cms/reports/table-utilization/", TableUtilizationReportView.as_view(), name="cms-report-table-utilization"),
+    path("api/v1/cms/reports/sewing-readiness/", SewingReadinessReportView.as_view(), name="cms-report-sewing-readiness"),
+    path("api/v1/cms/reports/recut-dashboard/", RecutDashboardReportView.as_view(), name="cms-report-recut-dashboard"),
     path("api/v1/cms/", include(cms_router.urls)),
     # Cutting-Side Embellishment Execution (EMS)
     path("api/v1/ems/", include("apps.embellishment.urls")),
