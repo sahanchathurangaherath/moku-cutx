@@ -180,3 +180,38 @@ class RecutRequest(TenantBranchScopedModel):
     class Meta:
         db_table = "recut_requests"
         ordering = ["-created_at"]
+
+
+class LaySpreadingRollUsage(TenantBranchScopedModel):
+    """Per-roll ply range & actual fabric usage captured during spreading (FR-09, BR-07)."""
+
+    lay_execution = models.ForeignKey(LayExecution, on_delete=models.CASCADE, related_name="roll_usages")
+    roll = models.ForeignKey("cutting.FabricRoll", on_delete=models.PROTECT, related_name="spreading_usages")
+    from_ply = models.PositiveIntegerField()
+    to_ply = models.PositiveIntegerField()
+    actual_length_m = models.DecimalField(max_digits=12, decimal_places=4, default=Decimal("0.0000"))
+    splices_count = models.PositiveIntegerField(default=0)
+    defect_loss_m = models.DecimalField(max_digits=12, decimal_places=4, default=Decimal("0.0000"))
+    remnant_length_m = models.DecimalField(max_digits=12, decimal_places=4, default=Decimal("0.0000"))
+    operator_id = models.UUIDField(null=True, blank=True)
+
+    class Meta:
+        db_table = "lay_spreading_roll_usages"
+        ordering = ["from_ply", "created_at"]
+
+
+class CutBatchComponentOutput(TenantBranchScopedModel):
+    """Component-level cut output by size for a CutBatch (FR-11, BR-09)."""
+
+    cut_batch = models.ForeignKey(CutBatch, on_delete=models.CASCADE, related_name="component_outputs")
+    component_code = models.CharField(max_length=32)
+    size_code = models.CharField(max_length=16)
+    expected_qty = models.PositiveIntegerField(default=0)
+    accepted_qty = models.PositiveIntegerField(default=0)
+    rejected_qty = models.PositiveIntegerField(default=0)
+    missing_qty = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "cut_batch_component_outputs"
+        unique_together = [("cut_batch", "component_code", "size_code")]
+        ordering = ["component_code", "size_code"]
