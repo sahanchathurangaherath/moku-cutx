@@ -34,6 +34,7 @@ from apps.cutting.models.markers import (
     RSMSOptimizationPolicy,
 )
 from apps.cutting.models.pickup import FabricPickupLine, FabricPickupList, RollSubstitutionLog
+from apps.cutting.models.recut import RecutDocket, RecutLine, ReplacementLink
 from apps.cutting.models.planning import (
     Cut,
     CutDocket,
@@ -81,7 +82,10 @@ __all__ = [
     "OrderClubMember",
     "PlantHoliday",
     "RSMSOptimizationPolicy",
+    "RecutDocket",
+    "RecutLine",
     "RecutRequest",
+    "ReplacementLink",
     "ReoptimizationRun",
     "RollInspection",
     "RollLedger",
