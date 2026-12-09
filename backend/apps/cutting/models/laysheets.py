@@ -26,6 +26,10 @@ class LaySheet(TenantBranchScopedModel):
         VOID = "void", "Void"
         OUT_OF_DATE = "out_of_date", "Out of Date"
 
+    class MaterialStatus(models.TextChoices):
+        VERIFIED = "verified", "Verified"
+        MATERIAL_PENDING = "material_pending", "Material Pending"
+
     cut_order = models.ForeignKey("cutting.CutOrder", on_delete=models.CASCADE, related_name="lay_sheets")
     cut = models.ForeignKey("cutting.Cut", on_delete=models.CASCADE, related_name="lay_sheets")
     cutting_table = models.ForeignKey(
@@ -46,6 +50,10 @@ class LaySheet(TenantBranchScopedModel):
     lay_qc_cleared = models.BooleanField(default=False)
     qc_exception_by = models.UUIDField(null=True, blank=True)
     qc_exception_reason = models.TextField(blank=True, default="")
+    material_status = models.CharField(
+        max_length=24, choices=MaterialStatus.choices, default=MaterialStatus.VERIFIED
+    )
+    manual_override_reason = models.TextField(blank=True, default="")
 
     reoptimization_run = models.ForeignKey(
         "cutting.ReoptimizationRun", null=True, blank=True, on_delete=models.SET_NULL, related_name="lay_sheets"
