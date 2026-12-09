@@ -5,6 +5,9 @@ from decimal import Decimal
 from rest_framework import serializers
 
 from apps.cutting.models import (
+    BarcodeReprintLog,
+    BundleMovementLedger,
+    ComponentBundle,
     CostComparison,
     Cut,
     CutBatch,
@@ -17,6 +20,7 @@ from apps.cutting.models import (
     FabricPickupLine,
     FabricPickupList,
     FabricRoll,
+    GarmentBundle,
     LayExecution,
     LayQCInspection,
     LaySheet,
@@ -772,3 +776,84 @@ class BundleReceiptConfirmSerializer(serializers.Serializer):
     received_qty = serializers.IntegerField(min_value=0)
     missing_components = serializers.ListField(child=serializers.CharField(), required=False, default=list)
     notes = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class ComponentBundleSerializer(serializers.ModelSerializer):
+    garment_bundle_code = serializers.CharField(source="garment_bundle.garment_bundle_code", read_only=True)
+    size_code = serializers.CharField(source="garment_bundle.size_code", read_only=True)
+    shade_group = serializers.CharField(source="garment_bundle.shade_group", read_only=True)
+
+    class Meta:
+        model = ComponentBundle
+        fields = [
+            "id",
+            "component_bundle_code",
+            "garment_bundle",
+            "garment_bundle_code",
+            "size_code",
+            "shade_group",
+            "component_code",
+            "component_name",
+            "quantity",
+            "sequence_start",
+            "sequence_end",
+            "route_revision",
+            "requires_embellishment",
+            "current_location",
+            "status",
+            "label_status",
+            "split_from",
+            "merged_into",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+
+class GarmentBundleSerializer(serializers.ModelSerializer):
+    component_bundles = ComponentBundleSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = GarmentBundle
+        fields = [
+            "id",
+            "garment_bundle_code",
+            "cut_order",
+            "lay_sheet",
+            "cut_batch",
+            "color_name",
+            "size_code",
+            "shade_group",
+            "sequence_start",
+            "sequence_end",
+            "garment_qty",
+            "component_bundles",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+
+class BundleMovementLedgerSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = BundleMovementLedger
+        fields = [
+            "id",
+            "transaction_id",
+            "component_bundle",
+            "from_location",
+            "to_location",
+            "qty",
+            "source_doc_type",
+            "source_doc_id",
+            "actor_id",
+            "scanned_at",
+        ]
+        read_only_fields = fields
+
+
+class BarcodeReprintLogSerializer(serializers.ModelSerializer):
+    component_bundle_code = serializers.CharField(source="component_bundle.component_bundle_code", read_only=True)
+
+    class Meta:
+        model = BarcodeReprintLog
+        fields = ["id", "component_bundle", "component_bundle_code", "reprinted_by", "reason", "reprinted_at"]
+        read_only_fields = fields
