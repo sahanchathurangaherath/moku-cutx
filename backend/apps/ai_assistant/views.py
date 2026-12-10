@@ -12,8 +12,8 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from aegis_common.auth import AegisPrincipal
-from aegis_common.rbac import rls_scope
+from cutx_common.auth import CutxPrincipal
+from cutx_common.rbac import RLSDispatchMixin, rls_scope
 from apps.ai_assistant.graph import run_cms_rms_supervisor
 from apps.ai_assistant.models import AIApprovalRequest, AIAssessment, AIDeliberation, LLMUsageLedger
 
@@ -28,11 +28,11 @@ class _ApprovalDecisionInput(BaseModel):
     current_resource_version: int | None = None
 
 
-class _ScopedAIView(APIView):
+class _ScopedAIView(RLSDispatchMixin, APIView):
     module_code = "ai"
 
     def _run_scoped(self, request: Request, fn):
-        p: AegisPrincipal = request.user
+        p: CutxPrincipal = request.user
         if p.tenant_id:
             with rls_scope(tenant_id=str(p.tenant_id), branch_id=p.active_branch_id):
                 return fn()
@@ -46,7 +46,7 @@ class AIAskView(_ScopedAIView):
 
     @extend_schema(request=dict, responses={200: dict})
     def post(self, request: Request) -> Response:
-        p: AegisPrincipal = request.user
+        p: CutxPrincipal = request.user
         try:
             req_data = _AskInput(**(request.data or {}))
         except Exception as exc:
@@ -69,7 +69,7 @@ class AIAskView(_ScopedAIView):
                     question=req_data.question,
                     conclusion=synthesis["conclusion"],
                     citations=synthesis.get("citations", []),
-                    model_name=synthesis.get("model_name", "aegis-supervisor-deterministic-v3"),
+                    model_name=synthesis.get("model_name", "cutx-supervisor-deterministic-v3"),
                 )
                 usage = synthesis.get("token_usage") or {}
                 if usage.get("input_tokens") or usage.get("output_tokens"):
@@ -85,7 +85,7 @@ class AIAskView(_ScopedAIView):
                 approval_id: str | None = None
                 proposed = synthesis.get("proposed_action")
                 if proposed:
-                    agents_used = synthesis.get("agents_invoked") or ["aegis_supervisor"]
+                    agents_used = synthesis.get("agents_invoked") or ["cutx_supervisor"]
                     approval = AIApprovalRequest.objects.create(
                         tenant_id=p.tenant_id,
                         branch_id=p.active_branch_id,
@@ -120,7 +120,7 @@ class AIAssessmentListView(_ScopedAIView):
     required_permission = "ai.assistant.ask"
 
     def get(self, request: Request) -> Response:
-        p: AegisPrincipal = request.user
+        p: CutxPrincipal = request.user
         if not p.tenant_id:
             return Response([])
 
@@ -152,7 +152,7 @@ class AIApprovalListView(_ScopedAIView):
     required_permission = "ai.assistant.ask"
 
     def get(self, request: Request) -> Response:
-        p: AegisPrincipal = request.user
+        p: CutxPrincipal = request.user
         if not p.tenant_id:
             return Response([])
 
@@ -190,7 +190,7 @@ class AIApprovalDecideView(_ScopedAIView):
     required_permission = "ai.approval.decide"
 
     def post(self, request: Request, approval_id: str) -> Response:
-        p: AegisPrincipal = request.user
+        p: CutxPrincipal = request.user
         if not p.tenant_id:
             return Response({"detail": "Tenant context required."}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -280,7 +280,7 @@ class AIDeliberationIngestView(_ScopedAIView):
 
     @extend_schema(request=dict, responses={201: dict})
     def post(self, request: Request) -> Response:
-        p: AegisPrincipal = request.user
+        p: CutxPrincipal = request.user
         if not p.tenant_id:
             return Response({"detail": "Tenant context required."}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -303,7 +303,7 @@ class AIDeliberationIngestView(_ScopedAIView):
                     question=question,
                     conclusion=conclusion,
                     citations=synthesis.get("citations") or [],
-                    model_name=str(synthesis.get("model_name") or "aegis-supervisor-deterministic-v3"),
+                    model_name=str(synthesis.get("model_name") or "cutx-supervisor-deterministic-v3"),
                 )
                 usage = synthesis.get("token_usage") or {}
                 if usage.get("input_tokens") or usage.get("output_tokens"):
@@ -319,7 +319,7 @@ class AIDeliberationIngestView(_ScopedAIView):
                 approval_id: str | None = None
                 proposed = synthesis.get("proposed_action")
                 if proposed:
-                    agents_used = synthesis.get("agents_invoked") or ["aegis_supervisor"]
+                    agents_used = synthesis.get("agents_invoked") or ["cutx_supervisor"]
                     approval = AIApprovalRequest.objects.create(
                         tenant_id=p.tenant_id,
                         branch_id=p.active_branch_id,
