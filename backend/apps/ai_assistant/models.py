@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from django.db import models
 
-from aegis_common.models import TenantBranchScopedModel
+from cutx_common.models import TenantBranchScopedModel
 
 
 class AIAssessment(TenantBranchScopedModel):
@@ -28,7 +28,7 @@ class AIDeliberation(TenantBranchScopedModel):
     question = models.TextField()
     conclusion = models.TextField()
     citations = models.JSONField(default=list, blank=True)
-    model_name = models.CharField(max_length=64, default="aegis-supervisor-deterministic-v3")
+    model_name = models.CharField(max_length=64, default="cutx-supervisor-deterministic-v3")
 
     class Meta:
         db_table = "ai_deliberations"
@@ -54,7 +54,7 @@ class AIApprovalRequest(TenantBranchScopedModel):
     target_service = models.CharField(max_length=64, default="cms")
     proposed_action = models.JSONField(default=dict)
     status = models.CharField(max_length=24, choices=Status.choices, default=Status.PENDING)
-    agent_name = models.CharField(max_length=64, default="aegis_supervisor")
+    agent_name = models.CharField(max_length=64, default="cutx_supervisor")
     severity = models.CharField(max_length=16, default="MEDIUM")
     target_resource_id = models.CharField(max_length=128, null=True, blank=True)
     target_resource_version = models.IntegerField(null=True, blank=True)
