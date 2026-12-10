@@ -5,6 +5,7 @@ description = "ORIGIN by MOKU — CUTX Unified CMS + RMS + Auth + HITL Multi-Age
 requires-python = ">=3.12"
 dependencies = [
     "django>=5.0,<6.0",
+    "django-cors-headers>=4.4",
     "djangorestframework>=3.15",
     "drf-spectacular>=0.27",
     "pyjwt[crypto]>=2.9",
