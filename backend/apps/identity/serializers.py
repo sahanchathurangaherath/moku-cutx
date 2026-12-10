@@ -12,6 +12,15 @@ class LoginRequestSerializer(serializers.Serializer):
     department_id = serializers.UUIDField(required=False, allow_null=True)
 
 
+class RefreshTokenRequestSerializer(serializers.Serializer):
+    refresh_token = serializers.CharField(required=False, allow_blank=True, write_only=True)
+
+
+class LogoutRequestSerializer(serializers.Serializer):
+    refresh_token = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    all_sessions = serializers.BooleanField(required=False, default=False)
+
+
 class SwitchContextSerializer(serializers.Serializer):
     branch_id = serializers.UUIDField()
     department_id = serializers.UUIDField()
