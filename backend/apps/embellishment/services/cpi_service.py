@@ -127,7 +127,7 @@ def record_cpi_inspection(
     - Intermediate operation pass -> automatically queues next operation step (step_order + 1) in Ready Area.
     - Final operation pass -> transfers accepted pieces to Cutting Supermarket.
     """
-    rl = GatePassReceiptLine.objects.select_for_update().select_related(
+    rl = GatePassReceiptLine.objects.select_for_update(of=("self",)).select_related(
         "gate_pass_line__route_step__route",
         "gate_pass_line__component_bundle__garment_bundle__cut_order",
         "gate_pass_line__ready_item",
