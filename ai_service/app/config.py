@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from urllib.parse import urlparse
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -35,6 +37,28 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> list[str]:
         return [o.strip() for o in self.cors_allow_origins.split(",") if o.strip()]
+
+    @model_validator(mode="after")
+    def _validate_runtime_settings(self) -> "Settings":
+        if self.cms_http_timeout_seconds <= 0 or self.gemini_timeout_seconds <= 0:
+            raise ValueError("HTTP timeouts must be positive numbers.")
+
+        if self.environment.strip().lower() == "production":
+            origins = self.cors_origins_list
+            if not origins or any(o == "*" for o in origins):
+                raise ValueError(
+                    "CORS_ALLOW_ORIGINS must be an explicit allowlist without '*' in production."
+                )
+            cms_host = (urlparse(self.cms_base_url).hostname or "").lower()
+            if cms_host in {"localhost", "127.0.0.1"}:
+                raise ValueError("CMS_BASE_URL cannot point to localhost in production.")
+            if not self.jwt_public_key_pem.strip():
+                jwks_host = (urlparse(self.jwks_url).hostname or "").lower()
+                if jwks_host in {"localhost", "127.0.0.1"}:
+                    raise ValueError(
+                        "JWKS_URL cannot point to localhost in production unless JWT_PUBLIC_KEY_PEM is set."
+                    )
+        return self
 
 
 @lru_cache(maxsize=1)
