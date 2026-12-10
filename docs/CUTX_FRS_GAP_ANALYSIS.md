@@ -1,6 +1,6 @@
-# MOKU CUTX (`MOKU-CUTX-FRS-001 v1.1`) vs. AegisChain Gap Analysis
+# MOKU CUTX (`MOKU-CUTX-FRS-001 v1.1`) vs. ORIGIN CUTX Gap Analysis
 
-This document maps the confirmed 15-step **MOKU CUTX Cutting Management System** handover specification (`MOKU-CUTX-FRS-001 v1.1`) against the current AegisChain platform (`platform-core-service`, `cms-service`, `ems-service`, and `ai-orchestrator-service`).
+This document maps the confirmed 15-step **MOKU CUTX Cutting Management System** handover specification (`MOKU-CUTX-FRS-001 v1.1`) against the current ORIGIN CUTX platform (`platform-core-service`, `cms-service`, `ems-service`, and `ai-orchestrator-service`).
 
 ---
 
@@ -8,7 +8,7 @@ This document maps the confirmed 15-step **MOKU CUTX Cutting Management System**
 
 In the 15-step CUTX diagram, **RMS (Roll Management System / Roll Optimization)** owns the **fabric intelligence and roll-lifecycle backbone** across **Steps 02, 03, 04, 05, 09 (spreading variance/re-opt), and 09B (recut remnant allocation)**:
 
-| CUTX Step | RMS Responsibility | Built Today in AegisChain (`cms-service`) | Still Needed in RMS to Match CUTX 100% |
+| CUTX Step | RMS Responsibility | Built Today in ORIGIN CUTX (`cms-service`) | Still Needed in RMS to Match CUTX 100% |
 | :--- | :--- | :--- | :--- |
 | **02 — Fabric Roll Inventory** (`FR-02`) | Roll stock master, 4-pt QC hold, shade/width/shrinkage tracking, atomic reservations (`BR-02/03`), immutable ledger. | `FabricPool`, `FabricAllocation`, `FabricRoll` (`qc_hold` -> `available`), `RollInspection`, `RollLedger`, `reserve-atomic`. | Bulk Excel roll upload (preserving posted movements) + weight-only (kg -> m) approved unit conversion. |
 | **03 — Marker Details** (`FR-03`) | CAD marker library, revisions/approvals, size ratios, length + end allowance, splice `MarkerPoint`s, `MiniMarker` remnant thresholds. | `Marker` (`draft -> cad_verified -> qa_approved -> active -> superseded`), `MarkerPoint`, `MarkerRatio`, `MiniMarker`. | Add **component BOM / pieces per ply** on `Marker` and `fabric_direction` (nap / one-way constraint). |
@@ -53,7 +53,7 @@ flowchart TD
     S15["15. Cutting Supermarket & Sewing Line Issue\n(MISSING: Supermarket Stock, Sequence-ID Set Matching BR-17/18, Atomic Sewing Issue BR-19/20)"]:::missing
     REC["09A-09C. Full Recut Loop (FR-20)\n(Partial: needs RecutDocket RD, ReplacementLink, RC-01/02 maker-checker, Replacement Barcode route re-entry)"]:::partial
 
-    AI["Built AI Multi-Agent Layer (HITL Only)\nFabricReconciliationAgent | RSMSPlanningAgent | CuttingQualityAgent\nAegisSupervisor (LangGraph + Gemini) | 409 Stale-State Guard"]:::ai
+    AI["Built AI Multi-Agent Layer (HITL Only)\nFabricReconciliationAgent | RSMSPlanningAgent | CuttingQualityAgent\nCutxSupervisor (LangGraph + Gemini) | 409 Stale-State Guard"]:::ai
 
     S01 --> S04
     S02 --> S04
@@ -73,7 +73,7 @@ flowchart TD
 
 ## 3. Complete Step-by-Step Gap Matrix (CUTX Steps 01–15 + FR-20 + KPIs)
 
-| CUTX Ref | Feature / Requirement | Status | Existing AegisChain Implementation | Missing / Required Work |
+| CUTX Ref | Feature / Requirement | Status | Existing ORIGIN CUTX Implementation | Missing / Required Work |
 | :--- | :--- | :---: | :--- | :--- |
 | **Step 01 (`FR-01`)** | Order Book Upload & Revisions | 🟡 Partial | `platform-core-service` Order Book + `OrderBookCMSView` (`FORCE RLS`, hides `unit_fob_usd`). | Excel upload/preview/validate/error-export; `sewing_input_date`; `BR-01` order revision impact check & approval when cutting/reservations exist. |
 | **Step 02 (`FR-02`)** | Fabric Roll Inventory (`RMS`) | 🟡 Partial | `FabricPool`, `FabricRoll`, `RollInspection` (4-pt QC), `RollLedger`, atomic reserve (`BR-02/03`). | Bulk Excel upload (no overwrite of posted movements); weight-only (kg -> m) approved conversion. |
