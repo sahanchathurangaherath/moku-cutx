@@ -30,7 +30,9 @@ class CorrelationIDMiddleware:
         self.get_response = get_response
 
     def __call__(self, request: Any) -> Any:
-        correlation_id = request.META.get(self.header_name) or str(uuid.uuid4())
+        raw_id = request.META.get(self.header_name) or ""
+        cleaned = str(raw_id).replace("\r", "").replace("\n", "").strip()[:128]
+        correlation_id = cleaned or str(uuid.uuid4())
         request.correlation_id = correlation_id
         structlog.contextvars.clear_contextvars()
         structlog.contextvars.bind_contextvars(correlation_id=correlation_id)
