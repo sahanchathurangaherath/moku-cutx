@@ -115,7 +115,7 @@ def test_marker_cut_order_optimistic_lock_panel_qc_recut_and_bundle_qr(auth_clie
     )
     assert bundle.status_code == 201
     bdata = bundle.json()
-    assert bdata["barcode_value"] == "AEGIS-BND-2026-001"
+    assert bdata["barcode_value"] == "CUTX-BND-2026-001"
     qr = json.loads(bdata["qr_payload"])
     assert qr["bundle_code"] == "BND-2026-001"
     assert qr["sales_order_no"] == "SO-2026-221"
