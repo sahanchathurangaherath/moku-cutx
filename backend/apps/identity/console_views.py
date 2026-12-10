@@ -10,7 +10,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from aegis_common.auth import AegisPrincipal
+from cutx_common.auth import CutxPrincipal
 from apps.identity.models import (
     Branch,
     Company,
@@ -30,7 +30,7 @@ from apps.identity.serializers import (
 class IsSuperAdmin(permissions.BasePermission):
     def has_permission(self, request: Request, _view: Any) -> bool:
         user = request.user
-        if isinstance(user, AegisPrincipal) and user.is_super_admin:
+        if isinstance(user, CutxPrincipal) and user.is_super_admin:
             return True
         raise PermissionDenied(detail={"code": "SUPER_ADMIN_REQUIRED"})
 
@@ -60,7 +60,7 @@ class TenantUserCreateView(APIView):
     @extend_schema(request=CreateTenantUserSerializer)
     @transaction.atomic
     def post(self, request: Request) -> Response:
-        principal: AegisPrincipal = request.user
+        principal: CutxPrincipal = request.user
         ser = CreateTenantUserSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         data = ser.validated_data
