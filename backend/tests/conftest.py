@@ -6,7 +6,7 @@ import uuid
 from django.db.backends.signals import connection_created
 import pytest
 
-from aegis_common.auth import AegisPrincipal
+from cutx_common.auth import CutxPrincipal
 
 
 def _register_sqlite_set_config(sender: Any, connection: Any, **_kwargs: Any) -> None:
@@ -18,8 +18,8 @@ connection_created.connect(_register_sqlite_set_config)
 
 
 @pytest.fixture()
-def cutting_principal() -> AegisPrincipal:
-    return AegisPrincipal(
+def cutting_principal() -> CutxPrincipal:
+    return CutxPrincipal(
         user_id=str(uuid.uuid4()),
         email="cutting.sup@acme.local",
         is_super_admin=False,
@@ -47,7 +47,7 @@ def cutting_principal() -> AegisPrincipal:
 
 
 @pytest.fixture()
-def auth_client(cutting_principal: AegisPrincipal):
+def auth_client(cutting_principal: CutxPrincipal):
     from rest_framework.test import APIClient
 
     client = APIClient()
