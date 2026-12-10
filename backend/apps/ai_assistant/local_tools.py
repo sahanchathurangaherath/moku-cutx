@@ -3,8 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from aegis_common.auth.principal import AegisPrincipal
-from aegis_common.rbac import rls_scope
+from cutx_common.auth.principal import CutxPrincipal
+from cutx_common.rbac import rls_scope
 from apps.cutting.models import (
     CostComparison,
     CutPanelQC,
@@ -84,7 +84,7 @@ LOCAL_TOOL_CATALOG: dict[str, LocalToolSpec] = {
 
 def call_local_tool(
     *,
-    principal: AegisPrincipal,
+    principal: CutxPrincipal,
     tool_name: str,
     arguments: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
