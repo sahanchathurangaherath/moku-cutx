@@ -79,3 +79,18 @@ def validate_environment(
         raise RuntimeError(
             "JWT_KEY_DIR or JWT_PRIVATE_KEY_PEM must be explicitly configured in production."
         )
+
+    # 5. Shared Redis cache required in production (forbid per-process LocMemCache)
+    if not os.getenv("REDIS_URL", "").strip():
+        raise RuntimeError(
+            "REDIS_URL must be configured in production for shared rate-limiting cache."
+        )
+
+    # 6. Refresh token pepper entropy & domain separation
+    refresh_pepper = os.getenv("REFRESH_TOKEN_PEPPER", "").strip()
+    if len(refresh_pepper) < 32:
+        raise RuntimeError("REFRESH_TOKEN_PEPPER must be at least 32 characters in production.")
+    if any(pat in refresh_pepper.lower() for pat in _PLACEHOLDER_PATTERNS):
+        raise RuntimeError("REFRESH_TOKEN_PEPPER cannot use a placeholder value in production.")
+    if refresh_pepper == secret_key:
+        raise RuntimeError("REFRESH_TOKEN_PEPPER must not reuse SECRET_KEY.")
