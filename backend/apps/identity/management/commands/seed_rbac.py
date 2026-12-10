@@ -7,7 +7,7 @@ from typing import Any
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from aegis_common.rbac import rls_scope
+from cutx_common.rbac import rls_scope
 from apps.identity.models import (
     Branch,
     Company,
@@ -38,7 +38,7 @@ PERMISSIONS: list[tuple[str, str, str]] = [
     ("ems.qc.view", "ems", "View EMS QC inspections"),
     ("pms.sewing.scan", "pms", "Scan bundles on sewing line"),
     ("pcms.finishing.view", "pcms", "View ironing and finishing status"),
-    ("ai.assistant.ask", "ai", "Query the AegisChain AI assistant"),
+    ("ai.assistant.ask", "ai", "Query the ORIGIN CUTX AI assistant"),
     ("ai.approval.decide", "ai", "Approve or reject AI-drafted actions"),
 ]
 
@@ -106,7 +106,7 @@ class Command(BaseCommand):
     def handle(self, *args: Any, **options: Any) -> None:
         if options.get("reset_demo"):
             Company.objects.filter(code__in=["ACME", "BETA"]).delete()
-            CoreUser.objects.filter(email="superadmin@aegis.local").delete()
+            CoreUser.objects.filter(email="superadmin@cutx.local").delete()
 
         # 1. Permissions & Global Role Templates
         perm_map: dict[str, Permission] = {}
@@ -129,8 +129,8 @@ class Command(BaseCommand):
 
         # 2. Platform Super Admin
         superadmin, created = CoreUser.objects.get_or_create(
-            email="superadmin@aegis.local",
-            defaults={"full_name": "Aegis Super Admin", "is_super_admin": True, "is_active": True},
+            email="superadmin@cutx.local",
+            defaults={"full_name": "CUTX Super Admin", "is_super_admin": True, "is_active": True},
         )
         if created:
             superadmin.set_password(DEMO_PASSWORD)
