@@ -6,7 +6,7 @@ import uuid
 import pytest
 from rest_framework.test import APIClient
 
-from aegis_common.auth import AegisPrincipal
+from cutx_common.auth import CutxPrincipal
 from apps.cutting.models import (
     ComponentBundle,
     Cut,
@@ -25,9 +25,9 @@ from apps.embellishment.models import ComponentRoute, ComponentRouteStep, GatePa
 pytestmark = pytest.mark.django_db
 
 
-def _approver_client(cutting_principal: AegisPrincipal) -> APIClient:
+def _approver_client(cutting_principal: CutxPrincipal) -> APIClient:
     """Create a second distinct user (checker) for Maker-Checker tests (RC-02)."""
-    checker = AegisPrincipal(
+    checker = CutxPrincipal(
         user_id=str(uuid.uuid4()),
         email="cutting.planner@acme.local",
         is_super_admin=False,
