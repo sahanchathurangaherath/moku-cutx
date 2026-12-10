@@ -11,6 +11,16 @@ from cutx_common.logging import configure_structlog
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Load local backend/.env if present (without overriding existing OS environment variables)
+_dotenv_path = BASE_DIR / ".env"
+if _dotenv_path.is_file():
+    for _raw_line in _dotenv_path.read_text(encoding="utf-8").splitlines():
+        _line = _raw_line.strip()
+        if not _line or _line.startswith("#") or "=" not in _line:
+            continue
+        _key, _val = _line.split("=", 1)
+        os.environ.setdefault(_key.strip(), _val.strip().strip('"').strip("'"))
+
 SERVICE_NAME = "cutx-backend"
 DEBUG = parse_bool_env("DEBUG", True)
 SECRET_KEY = os.getenv("SECRET_KEY", "cutx-dev-only-insecure-secret-key" if DEBUG else "")
@@ -32,6 +42,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "drf_spectacular",
     "apps.identity",
+    "apps.files",
     "apps.order_book",
     "apps.cutting",
     "apps.embellishment",
@@ -125,9 +136,46 @@ DATABASES = {
     "default": build_database_config(debug=DEBUG, base_dir=BASE_DIR),
 }
 
-from apps.identity.jwt_tokens import get_public_key_pem
+# Shared Cache (Redis in production for cross-worker throttling & lockout; LocMemCache in local dev)
+REDIS_URL = os.getenv("REDIS_URL", "").strip()
+if REDIS_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": REDIS_URL,
+            "KEY_PREFIX": "cutx",
+        }
+    }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "cutx-local-dev-cache",
+        }
+    }
+
+# Password Hashing (Argon2 primary, PBKDF2 transparent fallback for legacy dev accounts)
+_HAS_ARGON2 = importlib.util.find_spec("argon2") is not None
+PASSWORD_HASHERS = [
+    *(["django.contrib.auth.hashers.Argon2PasswordHasher"] if _HAS_ARGON2 else []),
+    "django.contrib.auth.hashers.PBKDF2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2SHA1PasswordHasher",
+]
+
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {
+        "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
+        "OPTIONS": {"min_length": 12},
+    },
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+]
+
+from apps.identity.jwt_tokens import get_public_key_pem, get_verification_keys
 
 CUTX_JWT_PUBLIC_KEY = get_public_key_pem()
+CUTX_JWT_PUBLIC_KEYS_BY_KID = get_verification_keys()
 CUTX_JWT_JWKS_URL = None
 CUTX_JWT_ISSUER = os.getenv("JWT_ISSUER", "cutx-core")
 CUTX_JWT_AUDIENCE = os.getenv("JWT_AUDIENCE", "cutx-services")
@@ -141,6 +189,17 @@ REST_FRAMEWORK = {
         "cutx_common.rbac.HasModuleEntitlement",
         "cutx_common.rbac.HasBranchDeptPermission",
     ],
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.AnonRateThrottle",
+        "rest_framework.throttling.UserRateThrottle",
+        "rest_framework.throttling.ScopedRateThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": os.getenv("THROTTLE_RATE_ANON", "60/min"),
+        "user": os.getenv("THROTTLE_RATE_USER", "120/min"),
+        "auth_login": os.getenv("THROTTLE_RATE_AUTH_LOGIN", "10/min"),
+        "auth_refresh": os.getenv("THROTTLE_RATE_AUTH_REFRESH", "30/min"),
+    },
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
 
