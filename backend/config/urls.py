@@ -4,7 +4,7 @@ from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from rest_framework.routers import DefaultRouter
 
-from aegis_common.health import health_live, health_ready
+from cutx_common.health import health_live, health_ready
 from apps.ai_assistant.views import (
     AIApprovalDecideView,
     AIApprovalListView,
