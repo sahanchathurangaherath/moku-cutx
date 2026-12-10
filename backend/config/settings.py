@@ -6,7 +6,7 @@ import importlib.util
 import os
 from pathlib import Path
 
-from aegis_common.logging import configure_structlog
+from cutx_common.logging import configure_structlog
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -39,7 +39,7 @@ INSTALLED_APPS = [
 AUTH_USER_MODEL = "identity.CoreUser"
 
 MIDDLEWARE = [
-    "aegis_common.logging.CorrelationIDMiddleware",
+    "cutx_common.logging.CorrelationIDMiddleware",
     *(["corsheaders.middleware.CorsMiddleware"] if _HAS_CORS else []),
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -65,42 +65,27 @@ TEMPLATES = [
     },
 ]
 
-DB_ENGINE = os.getenv("DB_ENGINE", "sqlite3").lower()
-if DB_ENGINE == "postgresql":
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.postgresql",
-            "NAME": os.getenv("DB_NAME", "cutx_db"),
-            "USER": os.getenv("DB_USER", "cutx_usr"),
-            "PASSWORD": os.getenv("DB_PASSWORD", "cutx_dev_pass"),
-            "HOST": os.getenv("DB_HOST", "localhost"),
-            "PORT": os.getenv("DB_PORT", "5432"),
-            "CONN_MAX_AGE": int(os.getenv("CONN_MAX_AGE", "60")),
-        }
-    }
-else:
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.sqlite3",
-            "NAME": os.getenv("SQLITE_PATH", str(BASE_DIR / "db.sqlite3")),
-        }
-    }
+from config.database import build_database_config
+
+DATABASES = {
+    "default": build_database_config(debug=DEBUG, base_dir=BASE_DIR),
+}
 
 from apps.identity.jwt_tokens import get_public_key_pem
 
-AEGIS_JWT_PUBLIC_KEY = get_public_key_pem()
-AEGIS_JWT_JWKS_URL = None
-AEGIS_JWT_ISSUER = os.getenv("JWT_ISSUER", "aegischain-core")
-AEGIS_JWT_AUDIENCE = os.getenv("JWT_AUDIENCE", "aegischain-services")
+CUTX_JWT_PUBLIC_KEY = get_public_key_pem()
+CUTX_JWT_JWKS_URL = None
+CUTX_JWT_ISSUER = os.getenv("JWT_ISSUER", "cutx-core")
+CUTX_JWT_AUDIENCE = os.getenv("JWT_AUDIENCE", "cutx-services")
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "aegis_common.auth.RS256JWTAuthentication",
+        "cutx_common.auth.RS256JWTAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
-        "aegis_common.rbac.HasModuleEntitlement",
-        "aegis_common.rbac.HasBranchDeptPermission",
+        "cutx_common.rbac.HasModuleEntitlement",
+        "cutx_common.rbac.HasBranchDeptPermission",
     ],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
