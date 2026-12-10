@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.db import models
 
-from aegis_common.models import TenantBranchScopedModel
+from cutx_common.models import TenantBranchScopedModel
 
 
 def available_minutes(hours: Decimal, operators: int, efficiency_pct: Decimal) -> Decimal:
