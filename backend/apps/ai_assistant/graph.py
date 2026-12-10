@@ -7,7 +7,7 @@ from typing import Any, TypedDict
 from asgiref.sync import sync_to_async
 import httpx
 
-from aegis_common.auth.principal import AegisPrincipal
+from cutx_common.auth.principal import CutxPrincipal
 from apps.ai_assistant.llm_gateway import synthesize_executive_brief
 from apps.ai_assistant.local_tools import call_local_tool
 from apps.ai_assistant.schemas import (
@@ -34,7 +34,7 @@ def extract_sales_order(question: str) -> str | None:
 
 
 async def _run_tool(
-    principal: AegisPrincipal,
+    principal: CutxPrincipal,
     tool_name: str,
     arguments: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -45,16 +45,16 @@ async def _run_tool(
     )
 
 
-class AegisGraphState(TypedDict, total=False):
+class CutxGraphState(TypedDict, total=False):
     question: str
-    principal: AegisPrincipal
+    principal: CutxPrincipal
     target_so: str | None
     routes: list[str]
     suggestions: list[dict[str, Any]]
     synthesis: dict[str, Any]
 
 
-def route_intent(state: AegisGraphState) -> dict[str, Any]:
+def route_intent(state: CutxGraphState) -> dict[str, Any]:
     """Deterministic intent router — avoids wasting an LLM call just to pick specialists."""
     q = (state.get("question") or "").lower()
     target_so = extract_sales_order(state.get("question") or "")
@@ -75,7 +75,7 @@ def route_intent(state: AegisGraphState) -> dict[str, Any]:
 
 async def run_fabric_reconciliation_agent(
     *,
-    principal: AegisPrincipal,
+    principal: CutxPrincipal,
     target_so: str | None,
 ) -> AgentSuggestion:
     """FabricReconciliationAgent: audits Issued vs Expected vs End-Bits vs Scrap and Cut-to-Bundle pieces."""
@@ -182,7 +182,7 @@ async def run_fabric_reconciliation_agent(
     )
 
 
-async def run_rsms_planning_agent(*, principal: AegisPrincipal) -> AgentSuggestion:
+async def run_rsms_planning_agent(*, principal: CutxPrincipal) -> AgentSuggestion:
     """RSMSPlanningAgent: checks roll variances, cost comparisons, and recommends re-optimization."""
     var_res = await _run_tool(principal, "cms_get_variances")
     cost_res = await _run_tool(principal, "cms_get_cost_comparisons")
@@ -250,7 +250,7 @@ async def run_rsms_planning_agent(*, principal: AegisPrincipal) -> AgentSuggesti
     )
 
 
-async def run_cutting_quality_agent(*, principal: AegisPrincipal) -> AgentSuggestion:
+async def run_cutting_quality_agent(*, principal: CutxPrincipal) -> AgentSuggestion:
     """CuttingQualityAgent: triages Lay QC holds, Panel QC failures, and matches shade/shrinkage rolls for recuts."""
     lay_qc_res = await _run_tool(principal, "cms_get_lay_qc")
     panel_qc_res = await _run_tool(principal, "cms_get_panel_qc")
@@ -338,7 +338,7 @@ async def run_cutting_quality_agent(*, principal: AegisPrincipal) -> AgentSugges
     )
 
 
-async def run_specialists_node(state: AegisGraphState) -> dict[str, Any]:
+async def run_specialists_node(state: CutxGraphState) -> dict[str, Any]:
     routes = state.get("routes") or ["fabric_reconciliation"]
     principal = state["principal"]
     target_so = state.get("target_so")
@@ -354,7 +354,7 @@ async def run_specialists_node(state: AegisGraphState) -> dict[str, Any]:
     return {"suggestions": [r.model_dump() for r in results]}
 
 
-async def synthesize_hitl_node(state: AegisGraphState) -> dict[str, Any]:
+async def synthesize_hitl_node(state: CutxGraphState) -> dict[str, Any]:
     suggestions = [AgentSuggestion.model_validate(s) for s in (state.get("suggestions") or [])]
     all_findings: list[str] = []
     all_metrics: dict[str, str] = {}
@@ -412,7 +412,7 @@ async def synthesize_hitl_node(state: AegisGraphState) -> dict[str, Any]:
 def _build_graph():
     if not HAS_LANGGRAPH:
         return None
-    builder = StateGraph(AegisGraphState)
+    builder = StateGraph(CutxGraphState)
     builder.add_node("route_intent", route_intent)
     builder.add_node("run_specialists", run_specialists_node)
     builder.add_node("synthesize_hitl", synthesize_hitl_node)
@@ -429,9 +429,9 @@ _COMPILED_GRAPH = _build_graph()
 async def run_cms_rms_supervisor(
     *,
     question: str,
-    principal: AegisPrincipal,
+    principal: CutxPrincipal,
 ) -> dict[str, Any]:
-    initial_state: AegisGraphState = {
+    initial_state: CutxGraphState = {
         "question": question,
         "principal": principal,
     }
