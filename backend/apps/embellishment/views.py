@@ -8,7 +8,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from aegis_common.auth import AegisPrincipal
+from cutx_common.auth import CutxPrincipal
 from apps.cutting.models import ComponentBundle
 from apps.cutting.views import RLSMixin, ScopedModelViewSet, ScopedReadOnlyViewSet
 from apps.embellishment.models import (
@@ -98,7 +98,7 @@ class EmbellishmentReadyAreaViewSet(ScopedReadOnlyViewSet):
     @action(detail=False, methods=["post"], url_path="queue")
     def queue(self, request: Request) -> Response:
         def _q() -> Response:
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             cb = ComponentBundle.objects.select_related("garment_bundle__cut_order").get(
                 id=request.data["component_bundle"], tenant_id=p.tenant_id
             )
@@ -138,7 +138,7 @@ class GatePassViewSet(ScopedReadOnlyViewSet):
 
     def create(self, request: Request) -> Response:
         def _create() -> Response:
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             due_raw = request.data.get("due_return_date")
             try:
                 gp = create_multi_oc_gate_pass(
@@ -262,7 +262,7 @@ class EMSSupplierAgingAnalyticsView(RLSMixin, APIView):
 
     def get(self, request: Request) -> Response:
         def _calc() -> Response:
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             return Response(compute_supplier_aging(tenant_id=None if p.is_super_admin else p.tenant_id))
 
         return self._run_scoped(request, _calc)
@@ -274,7 +274,7 @@ class EMSCPISummaryAnalyticsView(RLSMixin, APIView):
 
     def get(self, request: Request) -> Response:
         def _calc() -> Response:
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             return Response(compute_cpi_summary(tenant_id=None if p.is_super_admin else p.tenant_id))
 
         return self._run_scoped(request, _calc)
