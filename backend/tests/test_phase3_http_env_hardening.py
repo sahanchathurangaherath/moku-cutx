@@ -14,6 +14,8 @@ from cutx_common.uploads import validate_and_read_csv_upload
 
 def test_env_validator_blocks_insecure_production_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("JWT_KEY_DIR", "/run/jwt")
+    monkeypatch.setenv("REDIS_URL", "redis://redis.internal:6379/0")
+    monkeypatch.setenv("REFRESH_TOKEN_PEPPER", "B" * 48)
     valid_secret = "A" * 48
 
     # Short SECRET_KEY
