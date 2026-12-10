@@ -6,8 +6,11 @@ from typing import Any
 from fastapi import Depends, Header, HTTPException, status
 import jwt
 from jwt import PyJWKClient
+import structlog
 
 from app.config import Settings, get_settings
+
+logger = structlog.get_logger("ai-security")
 
 
 @dataclass(frozen=True)
@@ -71,10 +74,19 @@ def get_principal(
     try:
         claims = decode_bearer_token(token, settings)
     except Exception as exc:
+        logger.warning("jwt_verification_failed", error=str(exc))
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Invalid or expired JWT: {exc}",
+            detail="Invalid or expired JWT.",
         ) from exc
+
+    dept = claims.get("active_department")
+    if isinstance(dept, dict):
+        active_department_id = dept.get("id")
+        active_department_code = dept.get("code")
+    else:
+        active_department_id = claims.get("active_department_id")
+        active_department_code = claims.get("active_department_code")
 
     return Principal(
         user_id=str(claims.get("sub") or ""),
@@ -82,8 +94,8 @@ def get_principal(
         is_super_admin=bool(claims.get("is_super_admin", False)),
         tenant_id=claims.get("tenant_id"),
         active_branch_id=claims.get("active_branch_id"),
-        active_department_id=claims.get("active_department_id"),
-        active_department_code=claims.get("active_department_code"),
+        active_department_id=active_department_id,
+        active_department_code=active_department_code,
         entitled_modules=frozenset(claims.get("entitled_modules") or ()),
         roles=frozenset(claims.get("roles") or ()),
         permissions=frozenset(claims.get("permissions") or ()),
