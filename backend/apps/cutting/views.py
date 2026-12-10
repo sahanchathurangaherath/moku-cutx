@@ -13,8 +13,8 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from aegis_common.auth import AegisPrincipal
-from aegis_common.rbac import rls_scope
+from cutx_common.auth import CutxPrincipal
+from cutx_common.rbac import RLSDispatchMixin, TenantScopedQuerysetMixin, require_tenant_id, rls_scope
 from apps.cutting.events import emit_cms_event
 from apps.cutting.models import (
     BarcodeReprintLog,
@@ -176,25 +176,26 @@ from apps.cutting.services.variance import (
 from apps.identity.models import Company
 
 
-class RLSMixin:
-    """Wraps DRF ViewSet actions in PgBouncer-safe `SET LOCAL app.tenant_id`."""
+class RLSMixin(RLSDispatchMixin):
+    """Wraps DRF ViewSet actions and APIViews in PgBouncer-safe `SET LOCAL app.tenant_id`."""
 
     def _run_scoped(self, request: Request, fn):
-        principal: AegisPrincipal = request.user
-        with rls_scope(tenant_id=str(principal.tenant_id), branch_id=principal.active_branch_id):
+        principal: CutxPrincipal = request.user
+        if principal.is_super_admin:
+            with rls_scope(
+                tenant_id=principal.tenant_id,
+                branch_id=principal.active_branch_id,
+                bypass_rls=True,
+                bypass_reason=f"super_admin:{self.__class__.__name__}",
+            ):
+                return fn()
+        tenant_id = require_tenant_id(principal)
+        with rls_scope(tenant_id=tenant_id, branch_id=principal.active_branch_id):
             return fn()
 
 
-class ScopedModelViewSet(RLSMixin, viewsets.ModelViewSet):
-    """Base ModelViewSet ensuring every standard CRUD method runs inside `rls_scope`."""
-
-    def get_queryset(self):
-        qs = super().get_queryset()
-        p = getattr(self.request, "user", None)
-        if p and not getattr(p, "is_super_admin", False) and getattr(p, "tenant_id", None):
-            if hasattr(qs.model, "tenant_id"):
-                qs = qs.filter(tenant_id=p.tenant_id)
-        return qs
+class ScopedModelViewSet(TenantScopedQuerysetMixin, RLSMixin, viewsets.ModelViewSet):
+    """Base ModelViewSet ensuring every standard CRUD method runs fail-closed inside `rls_scope`."""
 
     def list(self, request: Request, *args, **kwargs) -> Response:
         return self._run_scoped(request, lambda: super(ScopedModelViewSet, self).list(request, *args, **kwargs))
@@ -217,19 +218,11 @@ class ScopedModelViewSet(RLSMixin, viewsets.ModelViewSet):
         return self._run_scoped(request, lambda: super(ScopedModelViewSet, self).destroy(request, *args, **kwargs))
 
     def perform_create(self, serializer) -> None:
-        p: AegisPrincipal = self.request.user
+        p: CutxPrincipal = self.request.user
         serializer.save(tenant_id=p.tenant_id, branch_id=p.active_branch_id, created_by=p.user_id)
 
 
-class ScopedReadOnlyViewSet(RLSMixin, viewsets.ReadOnlyModelViewSet):
-    def get_queryset(self):
-        qs = super().get_queryset()
-        p = getattr(self.request, "user", None)
-        if p and not getattr(p, "is_super_admin", False) and getattr(p, "tenant_id", None):
-            if hasattr(qs.model, "tenant_id"):
-                qs = qs.filter(tenant_id=p.tenant_id)
-        return qs
-
+class ScopedReadOnlyViewSet(TenantScopedQuerysetMixin, RLSMixin, viewsets.ReadOnlyModelViewSet):
     def list(self, request: Request, *args, **kwargs) -> Response:
         return self._run_scoped(request, lambda: super(ScopedReadOnlyViewSet, self).list(request, *args, **kwargs))
 
@@ -295,7 +288,7 @@ class FabricRollViewSet(ScopedModelViewSet):
                     {"detail": "Provide either a CSV 'file' or JSON 'rows' list."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             return Response(
                 commit_roll_rows(
                     rows,
@@ -308,7 +301,7 @@ class FabricRollViewSet(ScopedModelViewSet):
         return self._run_scoped(request, _commit)
 
     def perform_create(self, serializer: FabricRollSerializer) -> None:
-        p: AegisPrincipal = self.request.user
+        p: CutxPrincipal = self.request.user
         roll: FabricRoll = serializer.save(
             tenant_id=p.tenant_id,
             branch_id=p.active_branch_id,
@@ -337,7 +330,7 @@ class FabricRollViewSet(ScopedModelViewSet):
         """
 
         def _reserve() -> Response:
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             ser = AtomicRollReserveSerializer(data=request.data)
             ser.is_valid(raise_exception=True)
             data = ser.validated_data
@@ -456,7 +449,7 @@ class RollInspectionViewSet(ScopedModelViewSet):
     queryset = RollInspection.objects.select_related("roll")
 
     def perform_create(self, serializer: RollInspectionSerializer) -> None:
-        p: AegisPrincipal = self.request.user
+        p: CutxPrincipal = self.request.user
         insp: RollInspection = serializer.save(
             tenant_id=p.tenant_id, branch_id=p.active_branch_id, created_by=p.user_id
         )
@@ -497,7 +490,7 @@ class RollReturnView(RLSMixin, APIView):
     @extend_schema(request=RollReturnRequestSerializer)
     def post(self, request: Request) -> Response:
         def _ret() -> Response:
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             ser = RollReturnRequestSerializer(data=request.data)
             ser.is_valid(raise_exception=True)
             data = ser.validated_data
@@ -530,7 +523,7 @@ class RollScrapView(RLSMixin, APIView):
     @extend_schema(request=RollScrapRequestSerializer)
     def post(self, request: Request) -> Response:
         def _scrap() -> Response:
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             ser = RollScrapRequestSerializer(data=request.data)
             ser.is_valid(raise_exception=True)
             data = ser.validated_data
@@ -569,7 +562,7 @@ class MarkerViewSet(ScopedModelViewSet):
     queryset = Marker.objects.prefetch_related("points", "ratios")
 
     def perform_create(self, serializer: MarkerSerializer) -> None:
-        p: AegisPrincipal = self.request.user
+        p: CutxPrincipal = self.request.user
         marker: Marker = serializer.save(
             tenant_id=p.tenant_id, branch_id=p.active_branch_id, created_by=p.user_id
         )
@@ -591,7 +584,7 @@ class MarkerViewSet(ScopedModelViewSet):
         """Advance marker through approval lifecycle (or activate directly if requested)."""
 
         def _approve() -> Response:
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             marker: Marker = self.get_object()
             target = request.data.get("target_status", Marker.ApprovalStatus.ACTIVE)
             if marker.status == Marker.ApprovalStatus.SUPERSEDED:
@@ -620,7 +613,7 @@ class MarkerViewSet(ScopedModelViewSet):
         """Blueprint Edge Case #18: Create a new revision while preserving prior marker on existing lays."""
 
         def _supersede() -> Response:
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             old: Marker = self.get_object()
             new_marker = Marker.objects.create(
                 tenant_id=p.tenant_id,
@@ -810,7 +803,7 @@ class CutViewSet(ScopedModelViewSet):
                     },
                     status=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 )
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             cut = ser.save(tenant_id=p.tenant_id, branch_id=p.active_branch_id, created_by=p.user_id)
             return Response(CutSerializer(cut).data, status=status.HTTP_201_CREATED)
 
@@ -894,7 +887,7 @@ class CutOrderViewSet(ScopedModelViewSet):
         """Run ported RMS sequencing engine and generate versioned LaySheets."""
 
         def _seq() -> Response:
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             order: CutOrder = self.get_object()
             ser = GenerateSequenceRequestSerializer(data=request.data)
             ser.is_valid(raise_exception=True)
@@ -933,7 +926,7 @@ class CutOrderViewSet(ScopedModelViewSet):
     @action(detail=True, methods=["post"], url_path="cost-comparison")
     def cost_comparison(self, request: Request, pk: str | None = None) -> Response:
         def _cost() -> Response:
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             order: CutOrder = self.get_object()
             ser = CostComparisonRequestSerializer(data=request.data)
             ser.is_valid(raise_exception=True)
@@ -959,7 +952,7 @@ class CutOrderViewSet(ScopedModelViewSet):
     @action(detail=True, methods=["post"])
     def reconcile(self, request: Request, pk: str | None = None) -> Response:
         def _reconcile() -> Response:
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             order: CutOrder = self.get_object()
             ser = ReconcileCutOrderRequestSerializer(data=request.data)
             ser.is_valid(raise_exception=True)
@@ -993,7 +986,7 @@ class LaySheetViewSet(ScopedReadOnlyViewSet):
     @action(detail=True, methods=["post"])
     def issue(self, request: Request, pk: str | None = None) -> Response:
         def _issue() -> Response:
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             sheet: LaySheet = self.get_object()
             if sheet.status not in (LaySheet.Status.PLANNED, LaySheet.Status.APPROVED):
                 return Response(
@@ -1075,7 +1068,7 @@ class LaySheetViewSet(ScopedReadOnlyViewSet):
     @action(detail=True, methods=["post"], url_path="qc-exception")
     def qc_exception(self, request: Request, pk: str | None = None) -> Response:
         def _exc() -> Response:
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             sheet: LaySheet = self.get_object()
             reason = str(request.data.get("reason") or "").strip()
             if not reason:
@@ -1188,7 +1181,7 @@ class LayQCInspectionViewSet(ScopedModelViewSet):
     queryset = LayQCInspection.objects.select_related("cut_order", "lay_sheet", "roll")
 
     def perform_create(self, serializer: LayQCInspectionSerializer) -> None:
-        p: AegisPrincipal = self.request.user
+        p: CutxPrincipal = self.request.user
         qc: LayQCInspection = serializer.save(
             tenant_id=p.tenant_id, branch_id=p.active_branch_id, created_by=p.user_id
         )
@@ -1240,7 +1233,7 @@ class LayExecutionViewSet(ScopedModelViewSet):
                 )
             ser = self.get_serializer(data=request.data)
             ser.is_valid(raise_exception=True)
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             execution: LayExecution = ser.save(
                 tenant_id=p.tenant_id, branch_id=p.active_branch_id, created_by=p.user_id
             )
@@ -1305,7 +1298,7 @@ class ReoptimizationViewSet(ScopedReadOnlyViewSet):
     @action(detail=False, methods=["post"])
     def run(self, request: Request) -> Response:
         def _run() -> Response:
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             order = CutOrder.objects.get(id=request.data["cut_order"])
             if ReoptimizationRun.objects.filter(cut_order=order, status=ReoptimizationRun.Status.DRAFT).exists():
                 return Response(
@@ -1382,7 +1375,7 @@ class CutBatchViewSet(ScopedModelViewSet):
                     },
                     status=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 )
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             planned = ser.validated_data.get("planned_plies") or sheet.cut.ply_count
             actual = ser.validated_data.get("actual_plies") or planned
             expected = self._compute_size_output(sheet, actual)
@@ -1419,7 +1412,7 @@ class CutPanelQCViewSet(ScopedModelViewSet):
     queryset = CutPanelQC.objects.select_related("cut_order", "cut_batch", "bundle")
 
     def perform_create(self, serializer: CutPanelQCSerializer) -> None:
-        p: AegisPrincipal = self.request.user
+        p: CutxPrincipal = self.request.user
         qc: CutPanelQC = serializer.save(
             tenant_id=p.tenant_id, branch_id=p.active_branch_id, created_by=p.user_id
         )
@@ -1476,7 +1469,7 @@ class RecutRequestViewSet(ScopedModelViewSet):
     @action(detail=False, methods=["post"], url_path="create-structured")
     def create_structured(self, request: Request) -> Response:
         def _create() -> Response:
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             co = CutOrder.objects.get(id=request.data["cut_order"], tenant_id=p.tenant_id)
             try:
                 recut = create_structured_recut(
@@ -1629,7 +1622,7 @@ class CutBundleViewSet(ScopedModelViewSet):
     queryset = CutBundle.objects.select_related("cut_order", "lay_sheet", "cut_batch")
 
     def _do_dispatch(self, request: Request, force_ems: bool = False) -> Response:
-        p: AegisPrincipal = request.user
+        p: CutxPrincipal = request.user
         bundle: CutBundle = self.get_object()
         if not bundle.is_complete:
             missing = sorted(set(bundle.required_components) - set(bundle.verified_components or []))
@@ -1724,7 +1717,7 @@ class FabricReconciliationAnalyticsView(RLSMixin, APIView):
 
     def get(self, request: Request) -> Response:
         def _calc() -> Response:
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             cut_order_id = request.query_params.get("cut_order_id") or None
             sales_order_no = request.query_params.get("sales_order_no") or None
             threshold_raw = request.query_params.get("threshold_pct")
@@ -1748,7 +1741,7 @@ class CutToBundleAuditView(RLSMixin, APIView):
 
     def get(self, request: Request) -> Response:
         def _calc() -> Response:
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             cut_order_id = request.query_params.get("cut_order_id") or None
             sales_order_no = request.query_params.get("sales_order_no") or None
             return Response(
@@ -1770,7 +1763,7 @@ class RecutMatchingRollsView(RLSMixin, APIView):
 
     def get(self, request: Request) -> Response:
         def _calc() -> Response:
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             recut_id = request.query_params.get("recut_request_id")
             if not recut_id:
                 return Response(
@@ -1798,7 +1791,7 @@ class ScrapAnomaliesAnalyticsView(RLSMixin, APIView):
 
     def get(self, request: Request) -> Response:
         def _calc() -> Response:
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             days = int(request.query_params.get("days", "30"))
             return Response(
                 detect_scrap_anomalies(
@@ -2049,7 +2042,7 @@ class CapacityAutoPlanView(RLSMixin, APIView):
         def _run() -> Response:
             from datetime import date as _date
 
-            p: AegisPrincipal = request.user
+            p: CutxPrincipal = request.user
             start_raw = request.data.get("start_from")
             return Response(
                 auto_plan_dockets(
