@@ -26,7 +26,7 @@ def extract_sales_order(question: str) -> str | None:
     return match.group(0).upper() if match else None
 
 
-class AegisGraphState(TypedDict, total=False):
+class CutxGraphState(TypedDict, total=False):
     question: str
     cms: CMSToolClient
     http_client: httpx.AsyncClient
@@ -37,7 +37,7 @@ class AegisGraphState(TypedDict, total=False):
     synthesis: dict[str, Any]
 
 
-def route_intent(state: AegisGraphState) -> dict[str, Any]:
+def route_intent(state: CutxGraphState) -> dict[str, Any]:
     """Deterministic intent router — picks specialist agents without wasting an LLM call."""
     q = (state.get("question") or "").lower()
     target_so = extract_sales_order(state.get("question") or "")
@@ -66,7 +66,7 @@ def route_intent(state: AegisGraphState) -> dict[str, Any]:
     return {"target_so": target_so, "routes": routes, "suggestions": []}
 
 
-async def run_specialists_node(state: AegisGraphState) -> dict[str, Any]:
+async def run_specialists_node(state: CutxGraphState) -> dict[str, Any]:
     """Execute all routed specialist agents concurrently using asyncio.gather."""
     cms = state["cms"]
     target_so = state.get("target_so")
@@ -89,7 +89,7 @@ async def run_specialists_node(state: AegisGraphState) -> dict[str, Any]:
     return {"suggestions": [r.model_dump() for r in results]}
 
 
-async def synthesize_hitl_node(state: AegisGraphState) -> dict[str, Any]:
+async def synthesize_hitl_node(state: CutxGraphState) -> dict[str, Any]:
     suggestions = [AgentSuggestion(**raw) for raw in state.get("suggestions") or []]
     top_severity = "LOW"
     degraded = False
@@ -144,7 +144,7 @@ async def synthesize_hitl_node(state: AegisGraphState) -> dict[str, Any]:
 
 
 def build_supervisor_graph():
-    builder = StateGraph(AegisGraphState)
+    builder = StateGraph(CutxGraphState)
     builder.add_node("route_intent", route_intent)
     builder.add_node("run_specialists", run_specialists_node)
     builder.add_node("synthesize_hitl", synthesize_hitl_node)
@@ -163,7 +163,7 @@ async def run_cms_rms_supervisor(
     cms: CMSToolClient,
     question: str,
 ) -> dict[str, Any]:
-    initial_state: AegisGraphState = {
+    initial_state: CutxGraphState = {
         "question": question,
         "cms": cms,
         "http_client": http_client,
