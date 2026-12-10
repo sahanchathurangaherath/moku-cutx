@@ -17,19 +17,29 @@ def decode_cutx_jwt(
     token: str,
     *,
     public_key: str | None = None,
+    public_keys_by_kid: dict[str, str] | None = None,
     jwks_url: str | None = None,
     issuer: str | None = None,
     audience: str | None = None,
 ) -> CutxPrincipal:
-    """Verify an RS256 JWT (via static PEM public key or JWKS URL) and return an CutxPrincipal."""
-    if not public_key and not jwks_url:
+    """Verify an RS256 JWT (via kid-indexed PEM map, static PEM key, or JWKS URL) and return a CutxPrincipal."""
+    if not public_key and not public_keys_by_kid and not jwks_url:
         raise exceptions.AuthenticationFailed("JWT verification key or JWKS URL is not configured.")
 
     try:
-        key: Any = public_key
+        key: Any = None
+        if public_keys_by_kid:
+            header = jwt.get_unverified_header(token)
+            kid = header.get("kid")
+            if kid and kid in public_keys_by_kid:
+                key = public_keys_by_kid[kid]
+        if not key:
+            key = public_key
         if not key and jwks_url:
             jwk_client = PyJWKClient(jwks_url, cache_keys=True, lifespan=300)
             key = jwk_client.get_signing_key_from_jwt(token).key
+        if not key:
+            raise jwt.InvalidKeyError("No matching signing key found for token kid.")
 
         decode_kwargs: dict[str, Any] = {
             "algorithms": ["RS256"],
@@ -82,6 +92,7 @@ class RS256JWTAuthentication(authentication.BaseAuthentication):
         principal = decode_cutx_jwt(
             token,
             public_key=getattr(settings, "CUTX_JWT_PUBLIC_KEY", None),
+            public_keys_by_kid=getattr(settings, "CUTX_JWT_PUBLIC_KEYS_BY_KID", None),
             jwks_url=getattr(settings, "CUTX_JWT_JWKS_URL", None),
             issuer=getattr(settings, "CUTX_JWT_ISSUER", None),
             audience=getattr(settings, "CUTX_JWT_AUDIENCE", None),
