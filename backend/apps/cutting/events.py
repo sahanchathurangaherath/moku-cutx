@@ -6,7 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 import structlog
 
-from aegis_common.rbac import rls_scope
+from cutx_common.rbac import rls_scope
 from apps.cutting.models import CMSOutboxEvent
 
 logger = structlog.get_logger("cms-events")
