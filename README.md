@@ -7,12 +7,12 @@ Unified **Cutting Management System (CMS + RMS + Auth/RBAC + HITL Multi-Agent AI
 ```text
 ORIGIN moku-cutx/
 ├── backend/                  # Unified Django + DRF monolith
-│   ├── aegis_common/         # RS256 JWT auth, RBAC permissions, RLS helper, base models
+│   ├── cutx_common/         # RS256 JWT auth, RBAC permissions, RLS helper, base models
 │   ├── apps/
 │   │   ├── identity/         # Multi-tenant Company, Branch, Dept, RBAC, Login & JWT
 │   │   ├── order_book/       # Shared Order Book
 │   │   ├── cutting/          # Unified CMS + RMS (Rolls, 4-pt QC, Markers, RSMS, CutOrders, LaySheets, QC, Recuts, Bundles, Analytics)
-│   │   └── ai_assistant/     # HITL Multi-Agent AI (FabricReconciliationAgent, RSMSPlanningAgent, CuttingQualityAgent, AegisSupervisor)
+│   │   └── ai_assistant/     # HITL Multi-Agent AI (FabricReconciliationAgent, RSMSPlanningAgent, CuttingQualityAgent, CutxSupervisor)
 │   ├── config/               # Unified Django settings, test_settings, URLs
 │   └── tests/                # Full CMS, RMS, AI & End-to-End tests
 ├── frontend/                 # Frontend skeleton (to be expanded by frontend team)
