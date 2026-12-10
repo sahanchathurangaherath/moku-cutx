@@ -6,8 +6,8 @@ from rest_framework.decorators import action
 from rest_framework.request import Request
 from rest_framework.response import Response
 
-from aegis_common.auth import AegisPrincipal
-from aegis_common.rbac import rls_scope
+from cutx_common.auth import CutxPrincipal
+from cutx_common.rbac import RLSDispatchMixin, TenantScopedQuerysetMixin, require_tenant_id, rls_scope
 from apps.order_book.importers import (
     build_order_book_template_csv,
     commit_order_book_rows,
@@ -18,37 +18,34 @@ from apps.order_book.models import OrderBookEntry
 from apps.order_book.serializers import OrderBookEntrySerializer
 
 
-class OrderBookViewSet(viewsets.ModelViewSet):
+class OrderBookViewSet(TenantScopedQuerysetMixin, RLSDispatchMixin, viewsets.ModelViewSet):
+    queryset = OrderBookEntry.objects.all()
     serializer_class = OrderBookEntrySerializer
     module_code = "core"
     required_permission = "core.order_book.view"
 
-    def get_queryset(self):
-        qs = OrderBookEntry.objects.all()
-        p = getattr(self.request, "user", None)
-        if p and not getattr(p, "is_super_admin", False) and getattr(p, "tenant_id", None):
-            qs = qs.filter(tenant_id=p.tenant_id)
-        return qs
+    def _run_scoped(self, request: Request, fn):
+        principal: CutxPrincipal = request.user
+        tenant_id = require_tenant_id(principal)
+        if tenant_id is None:
+            return fn()
+        with rls_scope(tenant_id=tenant_id, branch_id=principal.active_branch_id):
+            return fn()
 
     def list(self, request: Request, *args, **kwargs) -> Response:
-        principal: AegisPrincipal = request.user
-        with rls_scope(tenant_id=str(principal.tenant_id), branch_id=principal.active_branch_id):
-            return super().list(request, *args, **kwargs)
+        return self._run_scoped(request, lambda: super(OrderBookViewSet, self).list(request, *args, **kwargs))
 
     def retrieve(self, request: Request, *args, **kwargs) -> Response:
-        principal: AegisPrincipal = request.user
-        with rls_scope(tenant_id=str(principal.tenant_id), branch_id=principal.active_branch_id):
-            return super().retrieve(request, *args, **kwargs)
+        return self._run_scoped(request, lambda: super(OrderBookViewSet, self).retrieve(request, *args, **kwargs))
 
     def create(self, request: Request, *args, **kwargs) -> Response:
-        principal: AegisPrincipal = request.user
-        with rls_scope(tenant_id=str(principal.tenant_id), branch_id=principal.active_branch_id):
-            return super().create(request, *args, **kwargs)
+        return self._run_scoped(request, lambda: super(OrderBookViewSet, self).create(request, *args, **kwargs))
 
     def perform_create(self, serializer: OrderBookEntrySerializer) -> None:
-        principal: AegisPrincipal = self.request.user
+        principal: CutxPrincipal = self.request.user
+        tenant_id = require_tenant_id(principal)
         serializer.save(
-            tenant_id=principal.tenant_id,
+            tenant_id=tenant_id,
             branch_id=principal.active_branch_id,
             created_by=principal.user_id,
         )
@@ -71,31 +68,44 @@ class OrderBookViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"], url_path="upload/preview")
     def upload_preview(self, request: Request) -> Response:
-        principal: AegisPrincipal = request.user
+        principal: CutxPrincipal = request.user
+        tenant_id = require_tenant_id(principal)
         rows = self._extract_upload_rows(request)
         if not rows:
             return Response(
                 {"detail": "Provide either a CSV 'file' or JSON 'rows' list."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        with rls_scope(tenant_id=str(principal.tenant_id), branch_id=principal.active_branch_id):
+        if tenant_id is None:
             result = preview_order_book_rows(rows, tenant_id=principal.tenant_id)
+        else:
+            with rls_scope(tenant_id=tenant_id, branch_id=principal.active_branch_id):
+                result = preview_order_book_rows(rows, tenant_id=principal.tenant_id)
         return Response(result)
 
     @action(detail=False, methods=["post"], url_path="upload/commit")
     def upload_commit(self, request: Request) -> Response:
-        principal: AegisPrincipal = request.user
+        principal: CutxPrincipal = request.user
+        tenant_id = require_tenant_id(principal)
         rows = self._extract_upload_rows(request)
         if not rows:
             return Response(
                 {"detail": "Provide either a CSV 'file' or JSON 'rows' list."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        with rls_scope(tenant_id=str(principal.tenant_id), branch_id=principal.active_branch_id):
+        if tenant_id is None:
             result = commit_order_book_rows(
                 rows,
                 tenant_id=principal.tenant_id,
                 branch_id=principal.active_branch_id,
                 user_id=principal.user_id,
             )
+        else:
+            with rls_scope(tenant_id=tenant_id, branch_id=principal.active_branch_id):
+                result = commit_order_book_rows(
+                    rows,
+                    tenant_id=principal.tenant_id,
+                    branch_id=principal.active_branch_id,
+                    user_id=principal.user_id,
+                )
         return Response(result, status=status.HTTP_200_OK)
