@@ -8,7 +8,8 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from aegis_common.auth import AegisPrincipal
+from cutx_common.auth import CutxPrincipal
+from cutx_common.rbac import TenantScopedQuerysetMixin, require_tenant_id
 from apps.identity.jwt_tokens import get_jwks, mint_access_token
 from apps.identity.models import Branch, CoreUser, Department, UserBranchDepartmentRole
 from apps.identity.serializers import (
@@ -50,9 +51,11 @@ class LoginView(APIView):
 
 
 class SwitchContextView(APIView):
+    allow_any_authenticated = True
+
     @extend_schema(request=SwitchContextSerializer)
     def post(self, request: Request) -> Response:
-        principal: AegisPrincipal = request.user
+        principal: CutxPrincipal = request.user
         ser = SwitchContextSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         data = ser.validated_data
@@ -78,8 +81,10 @@ class SwitchContextView(APIView):
 class MeContextView(APIView):
     """Returns the caller's active JWT context + all available (Branch, Department, Role) assignments."""
 
+    allow_any_authenticated = True
+
     def get(self, request: Request) -> Response:
-        principal: AegisPrincipal = request.user
+        principal: CutxPrincipal = request.user
         assignments = [
             {
                 "branch_id": str(a.branch_id),
@@ -113,29 +118,22 @@ class MeContextView(APIView):
         )
 
 
-class BranchViewSet(viewsets.ModelViewSet):
+class BranchViewSet(TenantScopedQuerysetMixin, viewsets.ModelViewSet):
+    queryset = Branch.objects.all()
     serializer_class = BranchSerializer
     module_code = "core"
     required_permission = "core.org.manage"
-
-    def get_queryset(self):
-        principal: AegisPrincipal = self.request.user
-        if principal.is_super_admin:
-            return Branch.objects.all()
-        return Branch.objects.filter(company_id=principal.tenant_id)
+    tenant_field = "company_id"
 
     def perform_create(self, serializer: BranchSerializer) -> None:
-        principal: AegisPrincipal = self.request.user
-        serializer.save(company_id=principal.tenant_id)
+        principal: CutxPrincipal = self.request.user
+        tenant_id = require_tenant_id(principal)
+        serializer.save(company_id=tenant_id)
 
 
-class DepartmentViewSet(viewsets.ModelViewSet):
+class DepartmentViewSet(TenantScopedQuerysetMixin, viewsets.ModelViewSet):
+    queryset = Department.objects.select_related("branch")
     serializer_class = DepartmentSerializer
     module_code = "core"
     required_permission = "core.org.manage"
-
-    def get_queryset(self):
-        principal: AegisPrincipal = self.request.user
-        if principal.is_super_admin:
-            return Department.objects.select_related("branch")
-        return Department.objects.select_related("branch").filter(branch__company_id=principal.tenant_id)
+    tenant_field = "branch__company_id"
