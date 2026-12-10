@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
+import uuid
 
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager
 from django.db import models
@@ -135,6 +136,12 @@ class CoreUser(AbstractBaseUser, BaseUUIDModel, TimeStampedModel):
     is_super_admin = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
 
+    # Brute-force login lockout & session revocation counter
+    failed_login_attempts = models.PositiveIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
+    last_failed_login_at = models.DateTimeField(null=True, blank=True)
+    token_version = models.PositiveIntegerField(default=1)
+
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS: list[str] = []
 
@@ -206,3 +213,45 @@ class UserBranchDepartmentRole(BaseUUIDModel, TimeStampedModel):
 
     def __str__(self) -> str:
         return f"{self.user.email} @ {self.branch.code}/{self.department.code} ({self.role.code})"
+
+
+class RefreshToken(BaseUUIDModel, TimeStampedModel):
+    """
+    Opaque rotating refresh token record (`auth_refresh_tokens`).
+    Stores only the peppered HMAC-SHA256 hash — raw token is never persisted.
+    Tokens in the same login chain share `family_id` so replay of an already-rotated
+    token revokes the entire session family.
+    """
+
+    user = models.ForeignKey(CoreUser, on_delete=models.CASCADE, related_name="refresh_tokens")
+    family_id = models.UUIDField(default=uuid.uuid4, db_index=True)
+    token_hash = models.CharField(max_length=64, unique=True, db_index=True)
+    branch_id = models.UUIDField(null=True, blank=True)
+    department_id = models.UUIDField(null=True, blank=True)
+    token_version = models.PositiveIntegerField(default=1)
+    expires_at = models.DateTimeField(db_index=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    replaced_by = models.OneToOneField(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="replaces",
+    )
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        db_table = "auth_refresh_tokens"
+        indexes = [
+            models.Index(fields=["user", "revoked_at"]),
+            models.Index(fields=["family_id", "revoked_at"]),
+        ]
+        ordering = ["-created_at"]
+
+    @property
+    def is_revoked(self) -> bool:
+        return self.revoked_at is not None
+
+    def __str__(self) -> str:
+        return f"RefreshToken({self.user.email}, family={self.family_id})"
