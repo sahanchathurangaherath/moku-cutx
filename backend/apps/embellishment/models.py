@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from django.db import models
 
-from aegis_common.models import TenantBranchScopedModel
+from cutx_common.models import TenantBranchScopedModel
 
 
 class ComponentRoute(TenantBranchScopedModel):
