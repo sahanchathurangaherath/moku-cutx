@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager
 from django.db import models
 
-from aegis_common.models import BaseUUIDModel, TimeStampedModel
+from cutx_common.models import BaseUUIDModel, TimeStampedModel
 
 
 class Company(BaseUUIDModel, TimeStampedModel):
@@ -120,7 +120,7 @@ class CoreUserManager(BaseUserManager["CoreUser"]):
 
 
 class CoreUser(AbstractBaseUser, BaseUUIDModel, TimeStampedModel):
-    """Central user table (`core.users`) shared across all AegisChain microservices."""
+    """Central user table (`core.users`) shared across all ORIGIN CUTX microservices."""
 
     email = models.EmailField(unique=True, db_index=True)
     full_name = models.CharField(max_length=150, blank=True, default="")
