@@ -1,4 +1,4 @@
-"""Database connection, pooling, SSL, and timeout configuration for ORIGIN CUTX."""
+"""PostgreSQL-only database connection, pooling, SSL, and timeout configuration for ORIGIN CUTX."""
 
 from __future__ import annotations
 
@@ -45,18 +45,23 @@ def _parse_database_url(url: str) -> tuple[dict[str, Any], dict[str, str]]:
     return cfg, query_params
 
 
-def build_database_config(*, debug: bool, base_dir: Path) -> dict[str, Any]:
+def build_database_config(*, debug: bool, base_dir: Path | None = None) -> dict[str, Any]:
     """
-    Build Django's `DATABASES['default']` dictionary with production-grade
-    PostgreSQL pooling, SSL/TLS, connect_timeout, and statement_timeout hardening.
+    Build Django's PostgreSQL `DATABASES['default']` dictionary with production-grade
+    pooling, SSL/TLS, connect_timeout, and statement_timeout hardening.
+    SQLite is not supported in any environment.
     """
-    allow_insecure_dev_db = os.getenv("ALLOW_INSECURE_DEV_DB", "0").lower() in {"1", "true"}
-    database_url = os.getenv("DATABASE_URL", "").strip()
-    db_engine = os.getenv("DB_ENGINE", "postgresql" if database_url else "sqlite3").strip().lower()
+    db_engine = os.getenv("DB_ENGINE", "postgresql").strip().lower()
+    if db_engine != "postgresql":
+        raise RuntimeError(
+            f"Unsupported DB_ENGINE={db_engine!r}. SQLite is not supported — "
+            "configure PostgreSQL via DATABASE_URL or DB_ENGINE=postgresql."
+        )
 
+    database_url = os.getenv("DATABASE_URL", "").strip()
     if database_url:
         base_cfg, url_params = _parse_database_url(database_url)
-    elif db_engine == "postgresql":
+    else:
         url_params = {}
         base_cfg = {
             "ENGINE": "django.db.backends.postgresql",
@@ -66,20 +71,8 @@ def build_database_config(*, debug: bool, base_dir: Path) -> dict[str, Any]:
             "HOST": os.getenv("DB_HOST", "localhost"),
             "PORT": os.getenv("DB_PORT", "5432"),
         }
-    elif db_engine == "sqlite3":
-        if not debug and not allow_insecure_dev_db:
-            raise RuntimeError(
-                "SQLite (DB_ENGINE=sqlite3) is forbidden when DEBUG=False. "
-                "Configure PostgreSQL via DATABASE_URL or DB_ENGINE=postgresql."
-            )
-        return {
-            "ENGINE": "django.db.backends.sqlite3",
-            "NAME": os.getenv("SQLITE_PATH", str(base_dir / "db.sqlite3")),
-        }
-    else:
-        raise RuntimeError(f"Unsupported DB_ENGINE: {db_engine!r}. Use 'postgresql' or 'sqlite3'.")
 
-    if not debug and not allow_insecure_dev_db:
+    if not debug:
         password = str(base_cfg.get("PASSWORD") or "").strip()
         if password.lower() in _INSECURE_PASSWORDS or password.lower().startswith("change_this"):
             raise RuntimeError(
