@@ -1,4 +1,4 @@
-# AegisChain CMS + RMS Multi-Agent AI Implementation Plan
+# ORIGIN CUTX CMS + RMS Multi-Agent AI Implementation Plan
 
 > **Scope:** Production-grade, Human-in-the-Loop (HITL) Multi-Agent AI architecture for **CMS + RMS (`services/cms-service`)** first — ready for client demonstration, then extensible to EMS and future ERP modules.  
 > **Constraint:** Pure **agentic + deterministic ERP tooling** (no heavy ML training, no GPU infrastructure required).
@@ -9,7 +9,7 @@
 
 Apparel cutting rooms suffer silent margin loss in the operational gaps between **Fabric Store -> Spreading -> Cutting -> Panel QC -> Recuts -> Bundling -> Dispatch** (shrinkage, unreturned end-bits, suspicious scrap write-offs, ghost recuts, mill short-lengths, and missing cut panels).
 
-This plan introduces a **Multi-Agent Advisory Layer** built on top of AegisChain's existing microservices (`ai-orchestrator-service` and `mcp-gateway-service`) governed by five strict production rules:
+This plan introduces a **Multi-Agent Advisory Layer** built on top of ORIGIN CUTX's existing microservices (`ai-orchestrator-service` and `mcp-gateway-service`) governed by five strict production rules:
 
 1. **Advisory Only — Mandatory Human-in-the-Loop (HITL):** Agents **never** directly mutate ERP records. Every recommendation is saved as a structured `HITLApprovalProposal` requiring explicit approval from an authorized human role.
 2. **Zero LLM Math (Deterministic Calculations Only):** LLMs never sum fabric metres, calculate variance percentages, or reconcile panel counts. All `Decimal` math runs deterministically in Python/SQL inside `cms-service` / `mcp-gateway-service`; agents reason over verified totals.
@@ -50,11 +50,11 @@ flowchart TD
     classDef llm fill:#dcfce7,stroke:#16a34a,color:#14532d
 
     Client["Supervisor / Planner / Manager UI"] --> API["ai-orchestrator-service (FastAPI + LangGraph)"]
-    RMQ["RabbitMQ (aegis.events)\nlay_qc.failed, variance, scrap, cut_order.close"] --> Worker["ai-worker\n(Deterministic Threshold Filter)"]
+    RMQ["RabbitMQ (cutx.events)\nlay_qc.failed, variance, scrap, cut_order.close"] --> Worker["ai-worker\n(Deterministic Threshold Filter)"]
     Worker -->|"Only if threshold breached"| API
 
     subgraph Orchestrator["LangGraph Supervisor + PydanticAI Specialist Nodes"]
-        Sup["AegisSupervisor\n(Intent / Event Router & Synthesizer)"]:::agent
+        Sup["CutxSupervisor\n(Intent / Event Router & Synthesizer)"]:::agent
         A1["FabricReconciliationAgent\n(Ledger Math, Scrap, End-Bits, Cut-vs-Bundle)"]:::agent
         A2["RSMSPlanningAgent\n(Pool Readiness, Markers, Sequencing, Re-Opt)"]:::agent
         A3["CuttingQualityAgent\n(Roll QC, Lay QC, Panel QC, Recut Matching)"]:::agent
@@ -84,7 +84,7 @@ flowchart TD
 | **`FabricReconciliationAgent`** *(Hero Demo Agent)* | Event-driven (`CutOrder` close, `RollScrap`, `LayExecution`, `CutBundle` create) + On-demand Q&A | Reconciles fabric metres (`Issued` vs. `Expected` vs. `End-Bits` vs. `Scrap`) and garment pieces (`CutBatch` accepted vs. `CutBundle` qty). Detects unreturned remnants, suspicious scrap patterns, and missing panels. | *"CO-204 has 14.2 m unaccounted fabric (3.8%) and 12 missing Size-M panels between CutBatch B-09 and CutBundle. Recommend placing CO-204 on Audit Hold."* |
 | **`RSMSPlanningAgent`** | Event-driven (`VarianceRecord` > threshold) + On-demand Q&A | Checks `FabricPool` readiness, validates washable `Marker` shrinkage compliance, compares `RSMSRecommend` + `CostComparison` options, and drafts `ReoptimizationRun` proposals. | *"Roll R-44 ran 9.5 m short. Approving Re-opt Preview #4 locks 3 rolls, moves Roll R-51, and saves 12.4 m (\$62) vs. current plan."* |
 | **`CuttingQualityAgent`** | Event-driven (`cms.lay_qc.failed.v1`, `CutPanelQC` failed, `RollInspection` failed) + On-demand Q&A | Triages Lay QC holds, detects repeat machine/operator/mill defects, validates `RecutRequest.qty_to_recut` against actual panel defects, and finds matching shade/shrinkage remnant rolls. | *"Panel QC logged 4 Size-M defects on Machine CM-02. Verified Recut #18 matches 4 pcs; Roll R-19 (Shade A / Shrinkage S2, 8.2 m available) is the best match."* |
-| **`AegisSupervisor`** | All `/api/v1/ai/ask` and event workflows | Routes requests to 1–3 specialists in parallel, enforces LangGraph `recursion_limit`, merges verified citations, and creates a `HITLApprovalProposal` for human sign-off. | Unified executive summary + evidence citations + 1-click Approve / Reject action card. |
+| **`CutxSupervisor`** | All `/api/v1/ai/ask` and event workflows | Routes requests to 1–3 specialists in parallel, enforces LangGraph `recursion_limit`, merges verified citations, and creates a `HITLApprovalProposal` for human sign-off. | Unified executive summary + evidence citations + 1-click Approve / Reject action card. |
 
 ---
 
@@ -92,7 +92,7 @@ flowchart TD
 
 ### 4.1 Recommended Framework Combination
 
-| Layer | Technology | Role in AegisChain |
+| Layer | Technology | Role in ORIGIN CUTX |
 | :--- | :--- | :--- |
 | **Orchestration & HITL** | **LangGraph** (`langgraph`, `langgraph-checkpoint-postgres`) | Manages multi-agent state graph, conditional routing, retry limits (`recursion_limit`), and native HITL `interrupt()` / `resume` persisted in PostgreSQL (`ai` schema). |
 | **Typed Agent Nodes** | **PydanticAI** (`pydantic-ai`) | Runs inside each specialist node to enforce strict Pydantic output schemas, automatic validation retries, clean async execution, and easy unit testing with mock models. |
@@ -210,7 +210,7 @@ Keep AI as **separate FastAPI microservices** (never embedded inside Django `cms
 - Enforce **per-tenant monthly token budgets** and **rate limits** inside LiteLLM so no single tenant can cause runaway billing.
 
 ### 5.4 API Key Management Model (SaaS-Managed + Enterprise BYOK)
-- **Default (90% of factories — SaaS-Managed):** Your company stores the master Gemini/Vertex AI key in Secret Manager, tracks per-tenant token usage via LiteLLM, and bundles AI into a paid SaaS tier (*e.g., "AegisChain AI Pro"*). Zero setup friction for clients.
+- **Default (90% of factories — SaaS-Managed):** Your company stores the master Gemini/Vertex AI key in Secret Manager, tracks per-tenant token usage via LiteLLM, and bundles AI into a paid SaaS tier (*e.g., "ORIGIN CUTX AI Pro"*). Zero setup friction for clients.
 - **Enterprise Add-On (BYOK — Bring Your Own Key):** Large apparel groups can enter their own KMS-encrypted Gemini API key or Vertex AI service account in `platform-core-service` tenant settings so usage bills directly to their cloud account.
 
 ---
@@ -250,7 +250,7 @@ Keep AI as **separate FastAPI microservices** (never embedded inside Django `cms
   1. `FabricReconciliationAgent`
   2. `RSMSPlanningAgent`
   3. `CuttingQualityAgent`
-  4. `AegisSupervisor` (LangGraph router + synthesizer)
+  4. `CutxSupervisor` (LangGraph router + synthesizer)
 - [ ] Wire RabbitMQ `ai-worker` Tier-1 threshold triggers (`cms.lay_qc.failed.v1`, high variance, suspicious scrap, cut order reconciliation).
 - [ ] Run golden-set & prompt-injection/RBAC red-team evals (`make test-evals`) and verify Langfuse traces.
 - [ ] **Prepare End-to-End Client Demo Scenario:**
