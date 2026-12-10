@@ -68,7 +68,9 @@ from apps.identity.views import (
     DepartmentViewSet,
     JWKSView,
     LoginView,
+    LogoutView,
     MeContextView,
+    RefreshTokenView,
     SwitchContextView,
 )
 from apps.order_book.views import OrderBookViewSet
@@ -130,6 +132,8 @@ urlpatterns = [
     # Core Identity & Order Book
     path("api/v1/core/.well-known/jwks.json", JWKSView.as_view(), name="jwks"),
     path("api/v1/core/auth/login/", LoginView.as_view(), name="auth-login"),
+    path("api/v1/core/auth/refresh/", RefreshTokenView.as_view(), name="auth-refresh"),
+    path("api/v1/core/auth/logout/", LogoutView.as_view(), name="auth-logout"),
     path("api/v1/core/auth/switch-context/", SwitchContextView.as_view(), name="auth-switch-context"),
     path("api/v1/core/me/context/", MeContextView.as_view(), name="me-context"),
     path("api/v1/core/console/", include(console_router.urls)),
