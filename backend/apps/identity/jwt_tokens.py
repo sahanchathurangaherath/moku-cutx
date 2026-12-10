@@ -15,11 +15,11 @@ if TYPE_CHECKING:
     from apps.identity.models import CoreUser
 
 KEY_DIR = Path(
-    os.getenv("JWT_KEY_DIR", str(Path(tempfile.gettempdir()) / "aegis_jwt_keys"))
+    os.getenv("JWT_KEY_DIR", str(Path(tempfile.gettempdir()) / "cutx_jwt_keys"))
 )
 PRIV_PATH = KEY_DIR / "private.pem"
 PUB_PATH = KEY_DIR / "public.pem"
-KEY_ID = "aegis-core-rs256-v1"
+KEY_ID = "cutx-core-rs256-v1"
 
 
 def ensure_keypair() -> tuple[str, str]:
@@ -131,8 +131,8 @@ def mint_access_token(
         "entitled_modules": entitled_modules,
         "roles": sorted(roles),
         "permissions": sorted(perms),
-        "iss": getattr(settings, "AEGIS_JWT_ISSUER", "aegischain-core"),
-        "aud": getattr(settings, "AEGIS_JWT_AUDIENCE", "aegischain-services"),
+        "iss": getattr(settings, "CUTX_JWT_ISSUER", "cutx-core"),
+        "aud": getattr(settings, "CUTX_JWT_AUDIENCE", "cutx-services"),
         "iat": now,
         "exp": now + timedelta(minutes=15),
     }
