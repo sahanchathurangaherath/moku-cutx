@@ -75,7 +75,7 @@ def auto_plan_dockets(
     }
 
     unplanned = list(
-        CutDocket.objects.select_for_update()
+        CutDocket.objects.select_for_update(of=("self",))
         .select_related("cut_order")
         .filter(tenant_id=tenant_id, status=CutDocket.Status.UNPLANNED)
     )
