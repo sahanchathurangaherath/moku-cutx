@@ -8,6 +8,7 @@ from rest_framework.response import Response
 
 from cutx_common.auth import CutxPrincipal
 from cutx_common.rbac import RLSDispatchMixin, TenantScopedQuerysetMixin, require_tenant_id, rls_scope
+from cutx_common.uploads import validate_and_read_csv_upload
 from apps.order_book.importers import (
     build_order_book_template_csv,
     commit_order_book_rows,
@@ -53,7 +54,7 @@ class OrderBookViewSet(TenantScopedQuerysetMixin, RLSDispatchMixin, viewsets.Mod
     def _extract_upload_rows(self, request: Request) -> list[dict]:
         uploaded = request.FILES.get("file")
         if uploaded is not None:
-            return parse_csv_bytes(uploaded.read())
+            return parse_csv_bytes(validate_and_read_csv_upload(uploaded))
         rows = request.data.get("rows") if isinstance(request.data, dict) else None
         if isinstance(rows, list):
             return rows
