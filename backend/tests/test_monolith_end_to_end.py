@@ -24,7 +24,6 @@ pytestmark = pytest.mark.django_db
 
 def test_monolith_login_order_book_ai_ask_and_hitl_stale_guard(monkeypatch) -> None:
     monkeypatch.setenv("DISABLE_GEMINI", "1")
-    monkeypatch.setenv("DISABLE_OLLAMA", "1")
 
     # 1. Seed multi-tenant demo users, roles, and order book
     call_command("seed_rbac")
