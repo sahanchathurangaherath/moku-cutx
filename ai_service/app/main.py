@@ -36,15 +36,21 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins_list,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Correlation-ID"],
+        expose_headers=["X-Correlation-ID"],
     )
 
     @app.middleware("http")
-    async def correlation_id_middleware(request: Request, call_next):
-        corr_id = request.headers.get("X-Correlation-ID") or str(uuid.uuid4())
+    async def security_and_correlation_middleware(request: Request, call_next):
+        raw_corr = request.headers.get("X-Correlation-ID") or ""
+        cleaned = raw_corr.replace("\r", "").replace("\n", "").strip()[:128]
+        corr_id = cleaned or str(uuid.uuid4())
         response = await call_next(request)
         response.headers["X-Correlation-ID"] = corr_id
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         return response
 
     app.include_router(health.router)
