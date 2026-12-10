@@ -15,6 +15,7 @@ from rest_framework.views import APIView
 
 from cutx_common.auth import CutxPrincipal
 from cutx_common.rbac import RLSDispatchMixin, TenantScopedQuerysetMixin, require_tenant_id, rls_scope
+from cutx_common.uploads import validate_and_read_csv_upload
 from apps.cutting.events import emit_cms_event
 from apps.cutting.models import (
     BarcodeReprintLog,
@@ -256,7 +257,7 @@ class FabricRollViewSet(ScopedModelViewSet):
     def _extract_roll_rows(self, request: Request) -> list[dict]:
         uploaded = request.FILES.get("file")
         if uploaded is not None:
-            return parse_roll_csv_bytes(uploaded.read())
+            return parse_roll_csv_bytes(validate_and_read_csv_upload(uploaded))
         rows = request.data.get("rows") if isinstance(request.data, dict) else None
         return rows if isinstance(rows, list) else []
 
