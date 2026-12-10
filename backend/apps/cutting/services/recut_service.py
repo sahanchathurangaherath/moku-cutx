@@ -333,8 +333,8 @@ def complete_recut_replacement(
     - Re-enters EMS (queue_bundle_for_embellishment at step 1) if embellishment is required (RC-U08).
     - Partial output closes only accepted positions (e.g., 18 of 20 closes 18 and leaves 2 open, RC-U07).
     """
-    docket = RecutDocket.objects.select_for_update().select_related("recut_request", "cut_order").get(pk=recut_docket.pk)
-    line = RecutLine.objects.select_for_update().select_related("original_component_bundle__garment_bundle").get(
+    docket = RecutDocket.objects.select_for_update(of=("self",)).select_related("recut_request", "cut_order").get(pk=recut_docket.pk)
+    line = RecutLine.objects.select_for_update(of=("self",)).select_related("original_component_bundle__garment_bundle").get(
         pk=recut_line.pk, recut_request=docket.recut_request
     )
 
