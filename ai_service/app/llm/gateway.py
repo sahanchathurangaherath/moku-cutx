@@ -63,29 +63,6 @@ async def _call_gemini(
         return None
 
 
-async def _call_ollama(
-    client: httpx.AsyncClient,
-    *,
-    prompt: str,
-    settings: Settings,
-) -> LLMResult | None:
-    if not settings.llm_base_url or settings.disable_ollama:
-        return None
-    try:
-        resp = await client.post(
-            f"{settings.llm_base_url.rstrip('/')}/api/generate",
-            json={"model": settings.llm_model, "prompt": prompt, "stream": False},
-            timeout=settings.ollama_timeout_seconds,
-        )
-        if resp.status_code == 200:
-            text = (resp.json().get("response") or "").strip()
-            if text:
-                return LLMResult(text=text, model_name=f"ollama:{settings.llm_model}")
-    except Exception:
-        pass
-    return None
-
-
 async def synthesize_executive_brief(
     client: httpx.AsyncClient,
     *,
@@ -99,9 +76,8 @@ async def synthesize_executive_brief(
 ) -> LLMResult:
     """
     Tiered LLM synthesis:
-      1. Gemini API (Flash for routine, Pro for critical audits) with PII/entity redaction
-      2. Local Ollama fallback (dev)
-      3. Fast deterministic fallback (zero-dependency CI / offline survival)
+      1. Google Gemini API (Flash for routine, Pro for critical audits) with PII/entity redaction
+      2. Fast deterministic fallback (zero-dependency CI / offline survival)
     """
     fallback = f"Risk: {risk_level.upper()} | " + (
         " ".join(findings) if findings else "No anomalies detected."
@@ -109,7 +85,7 @@ async def synthesize_executive_brief(
     pseudonymizer = Pseudonymizer(sensitive_terms)
 
     raw_prompt = (
-        "You are AegisSupervisor, a read-only advisory AI for an apparel CMS + RMS ERP. "
+        "You are CutxSupervisor, a read-only advisory AI for an apparel CMS + RMS ERP. "
         "NEVER invent numbers. Summarize ONLY the verified findings below in 2-4 crisp sentences "
         "and clearly state the recommended action awaiting human approval.\n"
         f"Question: {question}\n"
@@ -133,9 +109,4 @@ async def synthesize_executive_brief(
             res.text = pseudonymizer.restore(res.text)
             return res
 
-    ollama_res = await _call_ollama(client, prompt=redacted_prompt, settings=settings)
-    if ollama_res is not None:
-        ollama_res.text = pseudonymizer.restore(ollama_res.text)
-        return ollama_res
-
-    return LLMResult(text=fallback, model_name="aegis-supervisor-deterministic-v3")
+    return LLMResult(text=fallback, model_name="cutx-supervisor-deterministic-v3")
