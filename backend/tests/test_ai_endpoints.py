@@ -45,7 +45,7 @@ def test_ai_deliberation_ingest_and_server_side_stale_version_check(auth_client,
             "risk_level": "critical",
             "agents_invoked": ["FabricReconciliationAgent"],
             "citations": ["cms:fabric_reconciliation:CO-AI-1"],
-            "model_name": "aegis-supervisor-deterministic-v3",
+            "model_name": "cutx-supervisor-deterministic-v3",
             "proposed_action": {
                 "action_type": "HOLD_CUT_ORDER_AUDIT",
                 "target_service": "cms",
