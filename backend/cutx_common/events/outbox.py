@@ -9,7 +9,7 @@ class OutboxEventBase(models.Model):
     """
     Abstract Transactional Outbox model inherited by each microservice inside its own schema.
     Written inside the same `@transaction.atomic` block as business state changes, then
-    relayed to RabbitMQ (`aegis.events` topic exchange).
+    relayed to RabbitMQ (`cutx.events` topic exchange).
     """
 
     event_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)

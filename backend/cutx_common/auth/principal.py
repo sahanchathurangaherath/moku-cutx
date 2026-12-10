@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
-class AegisPrincipal:
+class CutxPrincipal:
     """
     Immutable authenticated identity reconstructed from a verified RS256 JWT.
     Compatible with DRF's `request.user` interface without querying `core.users` on every request.

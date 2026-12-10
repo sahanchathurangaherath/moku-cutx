@@ -3,22 +3,25 @@ from __future__ import annotations
 from typing import Any
 
 import jwt
+import structlog
 from django.conf import settings
 from jwt import PyJWKClient
 from rest_framework import authentication, exceptions
 
-from aegis_common.auth.principal import AegisPrincipal
+from cutx_common.auth.principal import CutxPrincipal
+
+logger = structlog.get_logger("cutx.auth")
 
 
-def decode_aegis_jwt(
+def decode_cutx_jwt(
     token: str,
     *,
     public_key: str | None = None,
     jwks_url: str | None = None,
     issuer: str | None = None,
     audience: str | None = None,
-) -> AegisPrincipal:
-    """Verify an RS256 JWT (via static PEM public key or JWKS URL) and return an AegisPrincipal."""
+) -> CutxPrincipal:
+    """Verify an RS256 JWT (via static PEM public key or JWKS URL) and return an CutxPrincipal."""
     if not public_key and not jwks_url:
         raise exceptions.AuthenticationFailed("JWT verification key or JWKS URL is not configured.")
 
@@ -43,10 +46,11 @@ def decode_aegis_jwt(
     except jwt.ExpiredSignatureError as exc:
         raise exceptions.AuthenticationFailed("Token has expired.") from exc
     except jwt.PyJWTError as exc:
-        raise exceptions.AuthenticationFailed(f"Invalid authentication token: {exc}") from exc
+        logger.warning("jwt_verification_failed", error=str(exc))
+        raise exceptions.AuthenticationFailed("Invalid authentication token.") from exc
 
     dept = payload.get("active_department") or {}
-    return AegisPrincipal(
+    return CutxPrincipal(
         user_id=str(payload["sub"]),
         email=str(payload.get("email", "")),
         tenant_id=payload.get("tenant_id"),
@@ -65,7 +69,7 @@ class RS256JWTAuthentication(authentication.BaseAuthentication):
 
     keyword = "Bearer"
 
-    def authenticate(self, request: Any) -> tuple[AegisPrincipal, str] | None:
+    def authenticate(self, request: Any) -> tuple[CutxPrincipal, str] | None:
         auth_header = authentication.get_authorization_header(request).decode("utf-8")
         if not auth_header:
             return None
@@ -75,12 +79,12 @@ class RS256JWTAuthentication(authentication.BaseAuthentication):
             return None
 
         token = parts[1]
-        principal = decode_aegis_jwt(
+        principal = decode_cutx_jwt(
             token,
-            public_key=getattr(settings, "AEGIS_JWT_PUBLIC_KEY", None),
-            jwks_url=getattr(settings, "AEGIS_JWT_JWKS_URL", None),
-            issuer=getattr(settings, "AEGIS_JWT_ISSUER", None),
-            audience=getattr(settings, "AEGIS_JWT_AUDIENCE", None),
+            public_key=getattr(settings, "CUTX_JWT_PUBLIC_KEY", None),
+            jwks_url=getattr(settings, "CUTX_JWT_JWKS_URL", None),
+            issuer=getattr(settings, "CUTX_JWT_ISSUER", None),
+            audience=getattr(settings, "CUTX_JWT_AUDIENCE", None),
         )
         return principal, token
 

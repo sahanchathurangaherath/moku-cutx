@@ -5,7 +5,7 @@ from typing import Any
 from rest_framework import permissions
 from rest_framework.exceptions import PermissionDenied
 
-from aegis_common.auth.principal import AegisPrincipal
+from cutx_common.auth.principal import CutxPrincipal
 
 
 class ModuleNotEntitled(PermissionDenied):
@@ -25,7 +25,7 @@ class HasModuleEntitlement(permissions.BasePermission):
             return True
 
         user = request.user
-        if not isinstance(user, AegisPrincipal) or not user.is_authenticated:
+        if not isinstance(user, CutxPrincipal) or not user.is_authenticated:
             return False
 
         if not user.has_module(module_code):
@@ -37,15 +37,16 @@ class HasModuleEntitlement(permissions.BasePermission):
 
 class HasBranchDeptPermission(permissions.BasePermission):
     """
-    Enforces User-level RBAC permission inside an entitled module.
-    Views declare either:
+    Enforces User-level RBAC permission inside an entitled module (default-deny).
+    Views must declare one of:
       - `required_permission = "cms.cut_order.view"` (single permission), OR
-      - `action_permissions = {"list": "cms.cut_order.view", "approve": "cms.cut_order.approve"}`.
+      - `action_permissions = {"list": "cms.cut_order.view", "approve": "cms.cut_order.approve"}`, OR
+      - `allow_any_authenticated = True` (explicit opt-in for self-service endpoints).
     """
 
     def has_permission(self, request: Any, view: Any) -> bool:
         user = request.user
-        if not isinstance(user, AegisPrincipal) or not user.is_authenticated:
+        if not isinstance(user, CutxPrincipal) or not user.is_authenticated:
             return False
 
         action = getattr(view, "action", None)
@@ -53,7 +54,11 @@ class HasBranchDeptPermission(permissions.BasePermission):
         required = action_map.get(action) or getattr(view, "required_permission", None)
 
         if not required:
-            return True
+            if getattr(view, "allow_any_authenticated", False) or user.is_super_admin:
+                return True
+            raise PermissionDenied(
+                detail={"code": "PERMISSION_NOT_CONFIGURED"}
+            )
 
         if not user.has_perm_code(required):
             raise PermissionDenied(

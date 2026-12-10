@@ -1,4 +1,4 @@
-from aegis_common.models.base import (
+from cutx_common.models.base import (
     AuditMixin,
     BaseUUIDModel,
     TenantBranchScopedModel,
