@@ -16,6 +16,16 @@ services:
       timeout: 5s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   backend:
     build:
       context: ./backend
@@ -28,6 +38,7 @@ services:
       DB_PASSWORD: cutx_dev_pass
       DB_HOST: postgres
       DB_PORT: "5432"
+      REDIS_URL: redis://redis:6379/0
       JWT_KEY_DIR: /run/jwt
     ports:
       - "8000:8000"
@@ -35,6 +46,8 @@ services:
       - jwt_keys:/run/jwt
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     command: >
       sh -c "python manage.py migrate &&
