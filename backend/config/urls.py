@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from django.conf import settings
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from rest_framework.routers import DefaultRouter
@@ -118,8 +119,14 @@ cms_router.register("supermarket", SupermarketViewSet, basename="cms-supermarket
 urlpatterns = [
     path("health/live/", health_live, name="health-live"),
     path("health/ready/", health_ready, name="health-ready"),
-    path("api/v1/schema/", SpectacularAPIView.as_view(), name="schema"),
-    path("api/v1/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
+    *(
+        [
+            path("api/v1/schema/", SpectacularAPIView.as_view(), name="schema"),
+            path("api/v1/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
+        ]
+        if getattr(settings, "API_DOCS_ENABLED", False)
+        else []
+    ),
     # Core Identity & Order Book
     path("api/v1/core/.well-known/jwks.json", JWKSView.as_view(), name="jwks"),
     path("api/v1/core/auth/login/", LoginView.as_view(), name="auth-login"),
