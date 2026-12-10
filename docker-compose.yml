@@ -9,6 +9,7 @@ services:
       - "5432:5432"
     volumes:
       - cutx_pgdata:/var/lib/postgresql/data
+      - ./backend/scripts/postgres-init-roles.sql:/docker-entrypoint-initdb.d/01-init-roles.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U cutx_usr -d cutx_db"]
       interval: 5s
@@ -48,9 +49,8 @@ services:
     environment:
       CMS_BASE_URL: http://backend:8000
       JWKS_URL: http://backend:8000/api/v1/core/.well-known/jwks.json
-      JWT_ISSUER: aegischain-core
-      JWT_AUDIENCE: aegischain-services
-      LLM_BASE_URL: http://host.docker.internal:11434
+      JWT_ISSUER: cutx-core
+      JWT_AUDIENCE: cutx-services
     ports:
       - "8100:8100"
     depends_on:
