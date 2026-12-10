@@ -4,8 +4,8 @@ import json
 
 from django.db import models
 
-from aegis_common.events import OutboxEventBase
-from aegis_common.models import TenantBranchScopedModel
+from cutx_common.events import OutboxEventBase
+from cutx_common.models import TenantBranchScopedModel
 
 
 class CutBundle(TenantBranchScopedModel):
@@ -71,7 +71,7 @@ class CutBundle(TenantBranchScopedModel):
 
     def save(self, *args, **kwargs) -> None:
         if not self.barcode_value:
-            self.barcode_value = f"AEGIS-{self.bundle_code}"
+            self.barcode_value = f"CUTX-{self.bundle_code}"
         if not self.qr_payload:
             self.qr_payload = json.dumps(
                 {
