@@ -43,7 +43,7 @@ class SupervisorSynthesis(BaseModel):
     target_sales_order: str | None = None
     risk_level: Literal["low", "medium", "high", "critical"] = "low"
     degraded: bool = False
-    model_name: str = "aegis-supervisor-deterministic-v3"
+    model_name: str = "cutx-supervisor-deterministic-v3"
     agents_invoked: list[str] = Field(default_factory=list)
     conclusion: str
     findings: list[str] = Field(default_factory=list)
