@@ -165,3 +165,35 @@ def test_get_principal_reads_nested_active_department_and_sanitizes_errors():
         get_principal(authorization="Bearer invalid.token.here", settings=settings)
     assert exc_info.value.status_code == 401
     assert exc_info.value.detail == "Invalid or expired JWT."
+
+
+def test_ai_service_production_config_and_security_headers():
+    """Phase 3: production env validator rejects wildcard CORS/localhost and middleware adds security headers."""
+    from fastapi.testclient import TestClient
+    from pydantic import ValidationError
+    import pytest
+
+    from app.main import create_app
+
+    with pytest.raises(ValidationError, match="CORS_ALLOW_ORIGINS"):
+        Settings(
+            environment="production",
+            cors_allow_origins="*",
+            cms_base_url="https://api.cutx.example.com",
+            jwks_url="https://api.cutx.example.com/api/v1/core/.well-known/jwks.json",
+        )
+
+    with pytest.raises(ValidationError, match="CMS_BASE_URL"):
+        Settings(
+            environment="production",
+            cors_allow_origins="https://app.cutx.example.com",
+            cms_base_url="http://localhost:8000",
+            jwks_url="https://api.cutx.example.com/api/v1/core/.well-known/jwks.json",
+        )
+
+    client = TestClient(create_app())
+    resp = client.get("/health/live", headers={"X-Correlation-ID": "c-" + ("a" * 200)})
+    assert resp.status_code == 200
+    assert resp.headers["x-content-type-options"] == "nosniff"
+    assert resp.headers["x-frame-options"] == "DENY"
+    assert len(resp.headers["x-correlation-id"]) == 128
