@@ -81,7 +81,6 @@ def test_cms_tool_client_enforces_permissions_and_calls_rest_api() -> None:
         settings = Settings(
             cms_base_url="http://cms.local",
             disable_gemini=True,
-            disable_ollama=True,
         )
         async with httpx.AsyncClient(transport=transport) as client:
             # Missing permission must be denied before HTTP call
@@ -104,7 +103,65 @@ def test_cms_tool_client_enforces_permissions_and_calls_rest_api() -> None:
             assert synthesis["agents_invoked"] == ["FabricReconciliationAgent"]
             assert synthesis["proposed_action"]["action_type"] == "HOLD_CUT_ORDER_AUDIT"
             assert synthesis["proposed_action"]["target_resource_version"] == 3
-            assert synthesis["model_name"] == "aegis-supervisor-deterministic-v3"
+            assert synthesis["model_name"] == "cutx-supervisor-deterministic-v3"
             assert json.dumps(synthesis)  # JSON serializable
 
     asyncio.run(_run())
+
+
+def test_get_principal_reads_nested_active_department_and_sanitizes_errors():
+    """D3 & D10: ai_service extracts Django's nested active_department claim and sanitizes invalid JWT errors."""
+    from datetime import UTC, datetime, timedelta
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from fastapi import HTTPException
+    import jwt
+    import pytest
+
+    from app.security import get_principal
+
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    priv_pem = private_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode("utf-8")
+    pub_pem = (
+        private_key.public_key()
+        .public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        .decode("utf-8")
+    )
+
+    now = datetime.now(tz=UTC)
+    token = jwt.encode(
+        {
+            "sub": "u-42",
+            "email": "sup@acme.local",
+            "tenant_id": "t-1",
+            "active_branch_id": "b-1",
+            "active_department": {"id": "dept-99", "code": "CUTTING"},
+            "entitled_modules": ["ai"],
+            "roles": ["cutting_supervisor"],
+            "permissions": ["ai.assistant.ask"],
+            "iss": "cutx-core",
+            "aud": "cutx-services",
+            "iat": now,
+            "exp": now + timedelta(minutes=15),
+        },
+        priv_pem,
+        algorithm="RS256",
+    )
+
+    settings = Settings(jwt_public_key_pem=pub_pem, jwt_issuer="cutx-core", jwt_audience="cutx-services")
+    principal = get_principal(authorization=f"Bearer {token}", settings=settings)
+    assert principal.active_department_id == "dept-99"
+    assert principal.active_department_code == "CUTTING"
+
+    with pytest.raises(HTTPException) as exc_info:
+        get_principal(authorization="Bearer invalid.token.here", settings=settings)
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == "Invalid or expired JWT."
